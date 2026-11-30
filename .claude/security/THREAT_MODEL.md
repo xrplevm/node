@@ -265,7 +265,7 @@ These must always hold. Verify them in every audit.
 - `MsgUpdateParams` checks the authority. Enabled params must be compatible with gov's params
 - The vote hook writes only to the module's KV store and does no scratch work
 - The EndBlocker clears the nominations in every block on every path. Genesis exports only the params
-- Not findings: any account can postpone H with a proposal that ends in block H-1, `fastupgrade_started` can announce an H that the proposal's own deadline then prevents, and a proposal that gov cannot execute, such as one whose `authority` is not the exact text of the gov address, can close early and then fail: the end state is the same as with stock gov
+- Not findings: any account can postpone H with a proposal that ends in block H-1, and `fastupgrade_started` can announce an H that the proposal's own deadline then prevents. A proposal whose `authority` does not match the gov address text can close early and fail at execution. Neither path schedules an upgrade from that proposal. With stock gov, validators can change their votes before the deadline, so gov can reject the proposal without trying to execute it.
 
 ## Cosmos SDK-Specific Concerns
 
