@@ -17,13 +17,15 @@ A proposal is eligible when all of these hold:
 
 Anything else, including patch-only and major upgrades, uses stock governance.
 
+Set the plan height as for a stock governance upgrade, after the proposal's voting deadline.
+
 ## Operator flow
 
 1. Before voting, stage the target binary for Cosmovisor at `$DAEMON_HOME/cosmovisor/upgrades/<plan name>/bin/exrpd`, for example `cosmovisor/upgrades/v12.1.0/bin/exrpd`. Cosmovisor then switches the node to the target binary by itself at the upgrade height.
 2. Vote Yes with a normal `MsgVote` signed by the validator's operator account: the account address (`ethm1...`) with the same bytes as the validator's `ethmvaloper1...` address. Votes from any other account do not count for the gate. A Yes vote means "this node is ready". A vote through the EVM gov precompile counts in the same way while that precompile is active.
 3. In the block where Yes power reaches the threshold and gov's own tally would pass, the module starts a timer. The `fastupgrade_started` event and `exrpd q fastupgrade timer` give the upgrade height H, which is that block's height plus `timelock_blocks`. A proposal whose original plan height is below H-1 does not start a timer, because that height would be in the past at the final check.
 4. Until H-1, any validator can change its vote. A No vote reduces Yes power but does not block the fast path if Yes power still meets the threshold.
-5. At H-1 the module rechecks everything. If the checks pass, it rewrites the plan height to H and ends the vote. Gov executes the proposal in that same block, and the chain halts for the upgrade at H. If any check fails, the timer is dropped and the proposal continues under its normal deadline with its original plan. The proposal's own deadline always wins: a timer can start when that deadline comes before H-1, and it is then dropped in the block of the deadline.
+5. At H-1 the module rechecks everything. If the checks pass, it rewrites the plan height to H and ends the vote. Gov executes the proposal in that same block, and the chain halts for the upgrade at H. If any check fails, the timer is dropped and the proposal continues under its normal deadline with its original plan. The proposal's own deadline always wins: a timer can start when that deadline comes before H-1, and it is then dropped in the block of the deadline. The module does not check that gov can execute the message. If execution fails, for example because `authority` is not the exact lower-case gov module address, the proposal ends as `PROPOSAL_STATUS_FAILED` after `fastupgrade_early_close`, no plan is scheduled, and the chain does not halt at H.
 6. If the checks pass but another proposal ends in block H-1, the module does not close the vote. It moves H later by `postpone_blocks`, announces the new H with `fastupgrade_postponed`, and repeats step 5 at the new H-1.
 
 ## Queries and transactions
