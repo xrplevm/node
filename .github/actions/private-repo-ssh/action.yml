@@ -1,0 +1,73 @@
+name: "Private repo SSH access"
+description: "Start a dedicated ssh-agent for one private GitHub repo deploy key, and optionally configure Go and an SSH host alias so multiple deploy keys can coexist."
+
+# To add another private fork alongside this one (for example, EVM):
+#   1. Call this action a second time with a distinct `id`, `name` (e.g. `evm`), `repo`, and `ssh-key`.
+#      When `configure-go: "true"`, GOPRIVATE is appended and each repo gets its own `Host github-<name>`
+#      pointing to its own `IdentityAgent` socket, so GitHub deploy keys never collide.
+#   2. For Docker builds, add `<name>=${{ steps.<id>.outputs.ssh-auth-sock }}` under `ssh: |`
+#      and add the matching `Host github-<name>`, `insteadOf`, and `--mount=type=ssh,id=<name>,target=/run/ssh-<name>.sock,required=true`
+#      in Dockerfile.
+#   3. For GoReleaser, pass an extra `-v "$<NAME>_SSH_AUTH_SOCK:/run/ssh-<name>.sock"`, append to GOPRIVATE,
+#      and add the matching `Host github-<name>` + `insteadOf`.
+
+inputs:
+  name:
+    description: "Short identifier for this key (used for the `github-<name>` SSH host alias and BuildKit ssh id)."
+    required: true
+  repo:
+    description: "Repository module path without scheme, e.g. github.com/xrplevm/priv-cosmos-sdk."
+    required: true
+  ssh-key:
+    description: "Private key of the read-only deploy key for `repo`."
+    required: true
+  configure-go:
+    description: "Also append `repo` to GOPRIVATE and configure SSH host alias + git insteadOf on the runner (for jobs that run go directly instead of in Docker)."
+    required: false
+    default: "false"
+
+outputs:
+  ssh-auth-sock:
+    description: "Path to the dedicated ssh-agent socket holding this repo's deploy key."
+    value: ${{ steps.agent.outputs.ssh-auth-sock }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: agent
+      name: Start dedicated ssh-agent for deploy key
+      shell: bash
+      env:
+        DEPLOY_SSH_KEY: ${{ inputs.ssh-key }}
+      run: |
+        mkdir -p -m 0700 ~/.ssh
+        grep -qs '^github\.com ssh-ed25519 ' ~/.ssh/known_hosts 2>/dev/null || \
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+        eval "$(ssh-agent -s)"
+        printf '%s\n' "$DEPLOY_SSH_KEY" | ssh-add -
+        echo "ssh-auth-sock=$SSH_AUTH_SOCK" >> "$GITHUB_OUTPUT"
+    - name: Configure Go and SSH host alias for private repo
+      if: inputs.configure-go == 'true'
+      shell: bash
+      env:
+        KEY_NAME: ${{ inputs.name }}
+        REPO_PATH: ${{ inputs.repo }}
+        AGENT_SOCK: ${{ steps.agent.outputs.ssh-auth-sock }}
+      run: |
+        HOST_ALIAS="github-${KEY_NAME}"
+        REPO_SUBPATH="${REPO_PATH#github.com/}"
+        printf '%s\n' \
+          "Host ${HOST_ALIAS}" \
+          "  HostName github.com" \
+          "  User git" \
+          "  IdentityAgent ${AGENT_SOCK}" \
+          >> ~/.ssh/config
+        chmod 600 ~/.ssh/config
+        if [ -n "${GOPRIVATE:-}" ]; then
+          echo "GOPRIVATE=${GOPRIVATE},${REPO_PATH}" >> "$GITHUB_ENV"
+        else
+          echo "GOPRIVATE=${REPO_PATH}" >> "$GITHUB_ENV"
+        fi
+        git config --global \
+          "url.ssh://git@${HOST_ALIAS}/${REPO_SUBPATH}.insteadOf" \
+          "https://${REPO_PATH}"
