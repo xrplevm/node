@@ -154,8 +154,11 @@ func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params) error
 	}
 
 	pending, err := k.upgradePlanExists(ctx)
-	if err != nil || pending {
+	if err != nil {
 		return err
+	}
+	if pending {
+		return nil
 	}
 
 	iter, err := k.gov.ActiveProposalsQueue.Iterate(ctx, nil)
