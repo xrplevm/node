@@ -11,7 +11,6 @@ const (
 )
 
 var (
-	ParamsKey      = collections.NewPrefix(0)
-	TimerKey       = collections.NewPrefix(1)
-	NominationsKey = collections.NewPrefix(2)
+	ParamsKey = collections.NewPrefix(0)
+	TimerKey  = collections.NewPrefix(1)
 )

@@ -25,15 +25,9 @@ type Keeper struct {
 	Params collections.Item[types.Params]
 	// Timer is the one running timelock, if any.
 	Timer collections.Item[types.Timer]
-	// Nominations holds the proposals a bonded validator voted Yes on in this
-	// block. It is in the KV store, not a transient store, so that a vote
-	// through the EVM gov precompile also works: that precompile runs votes on
-	// a store that holds only KV stores. EndBlock clears it in every block.
-	Nominations collections.KeySet[uint64]
 }
 
-// NewKeeper creates the keeper. gov may point at a keeper that is assigned
-// later, because the gov keeper needs this keeper's hooks first.
+// NewKeeper creates the keeper.
 func NewKeeper(
 	cdc codec.BinaryCodec,
 	storeService store.KVStoreService,
@@ -48,13 +42,12 @@ func NewKeeper(
 
 	sb := collections.NewSchemaBuilder(storeService)
 	k := Keeper{
-		authority:   authority,
-		gov:         gov,
-		staking:     staking,
-		upgrade:     upgrade,
-		Params:      collections.NewItem(sb, types.ParamsKey, "params", codec.CollValue[types.Params](cdc)),
-		Timer:       collections.NewItem(sb, types.TimerKey, "timer", codec.CollValue[types.Timer](cdc)),
-		Nominations: collections.NewKeySet(sb, types.NominationsKey, "nominations", collections.Uint64Key),
+		authority: authority,
+		gov:       gov,
+		staking:   staking,
+		upgrade:   upgrade,
+		Params:    collections.NewItem(sb, types.ParamsKey, "params", codec.CollValue[types.Params](cdc)),
+		Timer:     collections.NewItem(sb, types.TimerKey, "timer", codec.CollValue[types.Timer](cdc)),
 	}
 	if _, err := sb.Build(); err != nil {
 		panic(err)

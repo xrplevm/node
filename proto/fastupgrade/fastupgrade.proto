@@ -24,6 +24,9 @@ message Params {
   // With an empty list no proposal can use the fast path.
   repeated string proposers = 5
       [ (cosmos_proto.scalar) = "cosmos.AddressString" ];
+  // poll_interval_blocks is how often EndBlock scans active proposals when no
+  // timer is running: it polls when block_height % poll_interval_blocks == 0.
+  uint64 poll_interval_blocks = 6;
 }
 
 // Timer is the running timelock of a fast-tracked upgrade proposal.

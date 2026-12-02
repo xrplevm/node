@@ -6,7 +6,6 @@ import (
 	"cosmossdk.io/core/address"
 	"cosmossdk.io/math"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
-	sdk "github.com/cosmos/cosmos-sdk/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 )
 
@@ -18,7 +17,6 @@ import (
 type StakingKeeper interface {
 	TotalBondedTokens(ctx context.Context) (math.Int, error)
 	IterateBondedValidatorsByPower(ctx context.Context, fn func(index int64, validator stakingtypes.ValidatorI) (stop bool)) error
-	GetValidator(ctx context.Context, addr sdk.ValAddress) (stakingtypes.Validator, error)
 	ValidatorAddressCodec() address.Codec
 }
 

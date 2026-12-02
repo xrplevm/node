@@ -15,8 +15,8 @@ func TestMsgServer_UpdateParams(t *testing.T) {
 	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName).String()
 	otherAddr := authtypes.NewModuleAddress("other").String()
 
-	valid := types.Params{Enabled: true, TimelockBlocks: 2, Threshold: "1", PostponeBlocks: 1}
-	incompatible := types.Params{Enabled: true, TimelockBlocks: 150, Threshold: "0.6", PostponeBlocks: 10}
+	valid := types.Params{Enabled: true, TimelockBlocks: 2, Threshold: "1", PostponeBlocks: 1, PollIntervalBlocks: 1}
+	incompatible := types.Params{Enabled: true, TimelockBlocks: 150, Threshold: "0.6", PostponeBlocks: 10, PollIntervalBlocks: 50}
 	incompatibleDisabled := incompatible
 	incompatibleDisabled.Enabled = false
 

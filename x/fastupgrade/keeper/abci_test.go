@@ -141,15 +141,35 @@ func TestKeeper_EndBlock_ValidatorGate(t *testing.T) {
 	}
 }
 
-// Two proposals are nominated in one block, and the newest is checked first.
-// These are subtests and not a table: each case sets up the newer proposal
-// in its own way, so a table would need a field that only one case uses for
-// almost every step.
+// Two active proposals compete on one poll block, and the newest ID is checked
+// first. These are subtests and not a table: each case sets up the newer
+// proposal in its own way, so a table would need a field that only one case
+// uses for almost every step.
 func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 	t.Run("should start the timer for the newest - both are ready", func(t *testing.T) {
 		f := newFixture(t)
 		older := f.proposeMinor()
 		newer := f.propose(f.upgradeMsg("v1.2.0"))
+		f.votes(older, numValidators, yes())
+		f.votes(newer, numValidators, yes())
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, newer, timer.ProposalId)
+		f.requireSingleEvent(types.EventTypeStarted, nil)
+	})
+
+	// The newer expedited proposal has an earlier VotingEndTime than the older
+	// regular one. Sorting by proposal ID descending still picks the newer one.
+	t.Run("should start the timer for the newest - newer expedited beats older regular", func(t *testing.T) {
+		f := newFixture(t)
+		older := f.proposeMinor()
+		p, err := f.app.GovKeeper.SubmitProposal(f.ctx, []sdk.Msg{f.upgradeMsg("v1.2.0")}, "", "title", "summary", f.other, true)
+		require.NoError(t, err)
+		require.NoError(t, f.app.GovKeeper.ActivateVotingPeriod(f.ctx, p))
+		newer := p.Id
+		require.True(t, f.proposal(newer).VotingEndTime.Before(*f.proposal(older).VotingEndTime))
+
 		f.votes(older, numValidators, yes())
 		f.votes(newer, numValidators, yes())
 		f.endBlock()
@@ -320,11 +340,20 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 			planHeight: finalCheck - 1,
 		},
 		{
-			// The timelock does not fit above this block height, so EndBlock
-			// fails before it looks at a proposal.
+			// The timelock does not fit above this poll block height, so
+			// EndBlock fails before it looks at a proposal.
 			name: "should not start the timer - upgrade height overflow",
 			before: func(f *fixture, _ uint64) {
-				f.setBlock(math.MaxInt64-10, f.ctx.BlockTime())
+				pollHeight := math.MaxInt64 - (math.MaxInt64 % int64(types.DefaultPollIntervalBlocks))
+				f.setBlock(pollHeight, f.ctx.BlockTime())
+			},
+		},
+		{
+			// The forced panic of FailureClearsOnlyTheTimer, here in a start
+			// check. It has no timer to retract, so it emits nothing.
+			name: "should not start the timer - panic when gov tally divides by zero shares",
+			before: func(f *fixture, _ uint64) {
+				require.NoError(f.t, f.app.PoaKeeper.ExecuteRemoveValidator(f.ctx, f.vals[0].String()))
 			},
 		},
 	}
@@ -737,64 +766,240 @@ func TestKeeper_EndBlock_FailureClearsOnlyTheTimer(t *testing.T) {
 	}
 }
 
-// Nominations are in the committed KV store, so EndBlock must clear them on
-// every path: a leftover would be checked again in the next block.
-func TestKeeper_EndBlock_ClearsNominations(t *testing.T) {
+func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 	tt := []struct {
-		name   string
-		voters int
-		// before runs after the votes. It is optional.
-		before        func(f *fixture)
-		expectedTimer bool
+		name string
+		// setup runs before the proposal. It is optional.
+		setup func(f *fixture)
+		// propose submits the proposal. The default is f.proposeMinor().
+		propose func(f *fixture) uint64
+		// noBaseVersion uses a fixture with the module enabled and no completed
+		// upgrade.
+		noBaseVersion   bool
+		expectedStarted bool
 	}{
 		{
-			name:          "should clear the nominations - timer started",
-			voters:        numValidators,
-			expectedTimer: true,
-		},
-		{
-			name:   "should clear the nominations - below the gate",
-			voters: 1,
-		},
-		{
-			name:   "should clear the nominations - module disabled",
-			voters: numValidators,
-			before: func(f *fixture) {
+			name: "should not start the timer - module disabled",
+			setup: func(f *fixture) {
 				f.setParams(false, 150, "0.85")
 			},
 		},
 		{
-			// The forced panic of FailureClearsOnlyTheTimer, here in a start
-			// check. It has no timer to retract, so it emits nothing.
-			name:   "should clear the nominations - panic when gov tally divides by zero shares",
-			voters: numValidators,
-			before: func(f *fixture) {
-				require.NoError(f.t, f.app.PoaKeeper.ExecuteRemoveValidator(f.ctx, f.vals[0].String()))
+			// f.other submits the proposals of the fixture.
+			name:            "should start the timer - proposer is the second in the list",
+			setup:           func(f *fixture) { f.setProposers(f.vals[0], f.other) },
+			expectedStarted: true,
+		},
+		{
+			name:  "should not start the timer - empty proposers list",
+			setup: func(f *fixture) { f.setProposers() },
+		},
+		{
+			name:          "should not start the timer - no completed upgrade",
+			noBaseVersion: true,
+		},
+		{
+			name: "should not start the timer - two messages",
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg(minorVersion), f.upgradeMsg("v1.2.0"))
+			},
+		},
+		{
+			name: "should not start the timer - not an upgrade message",
+			propose: func(f *fixture) uint64 {
+				return f.propose(&types.MsgUpdateParams{Authority: f.govAddr, Params: types.DefaultParams()})
+			},
+		},
+		{
+			name: "should not start the timer - major bump",
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v2.0.0"))
+			},
+		},
+		{
+			name: "should not start the timer - patch only",
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.0.1"))
+			},
+		},
+		{
+			name: "should not start the timer - non-strict name",
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.01.0"))
+			},
+		},
+		{
+			name:          "should not start the timer - already completed name",
+			setup:         func(f *fixture) { f.completeUpgrades(minorVersion, baseVersion) },
+			noBaseVersion: true,
+		},
+		{
+			// v1.0.0 and then v1.1.0 ran, so the base version is v1.1.0.
+			name:  "should start the timer - minor bump of the last completed upgrade",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, minorVersion) },
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.2.0"))
+			},
+			noBaseVersion:   true,
+			expectedStarted: true,
+		},
+		{
+			name:  "should not start the timer - same minor as the last completed upgrade",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, minorVersion) },
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.5"))
+			},
+			noBaseVersion: true,
+		},
+		{
+			name:          "should not start the timer - latest upgrade name is not a version",
+			setup:         func(f *fixture) { f.completeUpgrades(baseVersion, "hotfix") },
+			noBaseVersion: true,
+		},
+		{
+			name: "should start the timer - minor bump with patch",
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.3.7"))
+			},
+			expectedStarted: true,
+		},
+		{
+			name: "should not start the timer - plan fails validation",
+			propose: func(f *fixture) uint64 {
+				msg := f.upgradeMsg(minorVersion)
+				msg.Plan.Time = f.ctx.BlockTime().Add(time.Hour)
+				return f.propose(msg)
 			},
 		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
-			id := f.proposeMinor()
-
-			f.votes(id, tc.voters, yes())
-			require.True(t, f.nominated(id))
-			if tc.before != nil {
-				tc.before(f)
+			var f *fixture
+			if tc.noBaseVersion {
+				f = newFixtureWithoutBaseVersion(t)
+			} else {
+				f = newFixture(t)
 			}
+			if tc.setup != nil {
+				tc.setup(f)
+			}
+			if tc.propose == nil {
+				tc.propose = (*fixture).proposeMinor
+			}
+
+			id := tc.propose(f)
+			f.votes(id, numValidators, yes())
 			f.endBlock()
 
-			require.False(t, f.nominated(id))
-			f.requireStartOutcome(id, tc.expectedTimer, "")
+			f.requireStartOutcome(id, tc.expectedStarted, "")
 		})
 	}
 }
 
+func TestKeeper_EndBlock_Polling(t *testing.T) {
+	t.Run("should start only on poll blocks without new votes", func(t *testing.T) {
+		f := newFixture(t)
+		f.nextBlock() // height 101: not a multiple of 50
+		id := f.proposeMinor()
+		f.votes(id, numValidators, yes())
+
+		f.endBlock()
+		f.requireStartOutcome(id, false, "")
+
+		// Advance to height 150 with no new votes: the timer starts there.
+		f.advanceTo(150)
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, types.Timer{ProposalId: id, UpgradeHeight: 150 + int64(types.DefaultTimelockBlocks)}, timer)
+		f.requireSingleEvent(types.EventTypeStarted, map[string]string{
+			types.AttributeKeyProposalID: firstProposalID,
+		})
+	})
+
+	t.Run("should apply updated poll_interval_blocks on subsequent blocks", func(t *testing.T) {
+		f := newFixture(t)
+		params, err := f.k.Params.Get(f.ctx)
+		require.NoError(t, err)
+		params.PollIntervalBlocks = 7
+		require.NoError(t, f.k.SetParams(f.ctx, params))
+
+		f.advanceTo(104) // 104 % 7 == 6
+		id := f.proposeMinor()
+		f.votes(id, numValidators, yes())
+		f.endBlock()
+		f.requireStartOutcome(id, false, "")
+
+		f.nextBlock() // 105 % 7 == 0
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, types.Timer{ProposalId: id, UpgradeHeight: 105 + int64(types.DefaultTimelockBlocks)}, timer)
+	})
+
+	t.Run("should not replace a running timer on a poll block", func(t *testing.T) {
+		f := newFixture(t)
+		first := f.proposeMinor()
+		timer := f.startTimer(first)
+
+		f.advanceTo(150) // next poll block, still before H-1 (249)
+		second := f.propose(f.upgradeMsg("v1.2.0"))
+		f.votes(second, numValidators, yes())
+		f.endBlock()
+
+		got, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, timer, got)
+		require.Zero(t, f.fastUpgradeEvents())
+	})
+
+	t.Run("should start automatically once a pending plan clears", func(t *testing.T) {
+		f := newFixture(t)
+		require.NoError(t, f.app.UpgradeKeeper.ScheduleUpgrade(f.ctx, upgradetypes.Plan{Name: "other", Height: 5000}))
+		id := f.proposeMinor()
+		f.votes(id, numValidators, yes())
+
+		f.endBlock()
+		f.requireStartOutcome(id, false, "")
+
+		// Clearing the pending plan allows the next poll block to start the
+		// timer without a validator re-voting.
+		require.NoError(t, f.app.UpgradeKeeper.ClearUpgradePlan(f.ctx))
+		f.advanceTo(150)
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, types.Timer{ProposalId: id, UpgradeHeight: 150 + int64(types.DefaultTimelockBlocks)}, timer)
+	})
+
+	t.Run("should skip an undecodable active proposal without blocking a valid one", func(t *testing.T) {
+		f := newFixture(t)
+		valid := f.proposeMinor()
+		f.votes(valid, numValidators, yes())
+
+		// Insert a higher-ID active proposal whose stored bytes cannot decode.
+		corruptID := valid + 1
+		futureEnd := f.ctx.BlockTime().Add(time.Hour)
+		require.NoError(t, f.app.GovKeeper.ActiveProposalsQueue.Set(f.ctx, collections.Join(futureEnd, corruptID), corruptID))
+		store := f.ctx.KVStore(f.app.GetKey(govtypes.StoreKey))
+		key, err := collections.EncodeKeyWithPrefix(govtypes.ProposalsKeyPrefix, collections.Uint64Key, corruptID)
+		require.NoError(t, err)
+		store.Set(key, []byte{0xff, 0xff, 0xff})
+
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, types.Timer{ProposalId: valid, UpgradeHeight: upgradeHeight}, timer)
+		f.requireSingleEvent(types.EventTypeStarted, map[string]string{
+			types.AttributeKeyProposalID: strconv.FormatUint(valid, 10),
+		})
+	})
+}
+
 // An expedited proposal that becomes regular loses its timer at the
 // expedited deadline. Gov deleted its votes, so new Yes votes start a new
-// timer with a new H, and the vote closes early at the new H-1.
+// timer on the next poll block, and the vote closes early at the new H-1.
 func TestKeeper_EndBlock_ExpeditedConvertedToRegularDuringTimer(t *testing.T) {
 	f := newFixture(t)
 
@@ -828,11 +1033,18 @@ func TestKeeper_EndBlock_ExpeditedConvertedToRegularDuringTimer(t *testing.T) {
 	require.True(t, converted.VotingEndTime.After(expeditedEnd))
 	require.Zero(t, f.storedVotes(id))
 
-	// All validators vote Yes again: a new timer starts, and its H counts
-	// from this block.
+	// All validators vote Yes again on a non-poll block: no timer yet.
 	f.nextBlock()
-	second := f.startTimer(id)
-	require.Equal(t, f.ctx.BlockHeight()+150, second.UpgradeHeight)
+	f.votes(id, numValidators, yes())
+	f.endBlock()
+	f.requireStartOutcome(id, false, "")
+
+	// On the next poll block a new timer starts, and its H counts from there.
+	f.advanceTo(150)
+	f.endBlock()
+	second, ok := f.timer()
+	require.True(t, ok)
+	require.Equal(t, int64(150)+150, second.UpgradeHeight)
 
 	// The new H-1, the final check.
 	f.advanceTo(second.UpgradeHeight - 1)

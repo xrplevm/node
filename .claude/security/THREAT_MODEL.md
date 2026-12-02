@@ -17,8 +17,7 @@ This is the only threat model for this repository. Internal AI-assisted audits a
   - `MsgSelfRemoveValidator`: a validator removes itself. The signer is the validator account.
   - `x/poa/ante/poa.go`: blocks `MsgDelegate`, `MsgUndelegate`, `MsgBeginRedelegate`, `MsgCancelUnbondingDelegation` and `MsgCreateValidator` after height 0. Users must not change the validator set or stake through staking messages.
 - `x/fastupgrade/`: our own module. It fast-tracks minor software upgrades (`x/fastupgrade/README.md`).
-  - A gov vote hook records a proposal when a bonded validator votes Yes on a single-message `MsgSoftwareUpgrade` whose plan name is a minor bump of the last completed upgrade.
-  - Its EndBlocker runs before gov's. When bonded validators with at least `threshold` of the bonded tokens voted Yes and gov's own tally passes, it starts a timer for height H. At H-1 it checks again, rewrites the plan height to H, and ends the vote, so gov executes the proposal in that block.
+  - Its EndBlocker runs before gov's. When no timer is running, it polls active voting proposals every `poll_interval_blocks` blocks (`height % poll_interval_blocks == 0`), newest proposal ID first. When bonded validators with at least `threshold` of the bonded tokens voted Yes on an eligible single-message minor `MsgSoftwareUpgrade` and gov's own tally passes, it starts a timer for height H. While a timer is running, EndBlock checks it every block; at H-1 it rechecks everything, rewrites the plan height to H, and ends the vote, so gov executes the proposal in that block.
   - `MsgUpdateParams`: the signer must be the module authority (the gov module account).
 - `app/upgrades/`: the state migration for the current chain upgrade (`v12`). The release tags contain the earlier handlers.
 - `cmd/exrpd/`: CLI, node config defaults, and `in-place-testnet`.
@@ -52,7 +51,7 @@ These must always hold. Verify them in every audit.
 6. Upgrade handlers run once, at their height, and change only the state they are meant to change.
 7. The rate limiting middleware stays in the IBC transfer stack. ICA host is removed in v12: the IBC router does not route the `icahost` port on any network.
 8. Apart from a proposer's cancel, only `x/fastupgrade` ends a vote before its deadline, and only for a proposal with exactly one `MsgSoftwareUpgrade` whose plan name is a minor bump of the last completed upgrade, and whose proposer is in the `proposers` param. An empty list allows nobody. It needs bonded validators with at least `threshold` of the bonded tokens voting Yes, and gov's own tally passing in the same block. An unprivileged account can delay a fast upgrade but cannot start one.
-9. `x/fastupgrade` changes only the plan height and the voting end time of that proposal. Gov executes it and `x/upgrade` schedules the plan. Its vote hook never rejects a vote, and its EndBlocker never halts the chain: on an error or a panic it discards its changes and drops the timer, and stock gov decides.
+9. `x/fastupgrade` changes only the plan height and the voting end time of that proposal. Gov executes it and `x/upgrade` schedules the plan. Its EndBlocker never halts the chain: on an error or a panic it discards its changes and drops the timer, and stock gov decides.
 
 ## Assets
 
@@ -250,21 +249,20 @@ These must always hold. Verify them in every audit.
 **Threats**:
 - A fast upgrade starts or closes without the validator threshold (wrong count for delegations, jailed validators, or a validator set that changes in the same block)
 - Gov's tally differs from the module's check in the same block, so an early-closed proposal fails or is rejected
-- The vote hook rejects or reverts a vote
 - An error or a panic in the EndBlocker halts the chain
-- A stale timer or nomination acts in a later block or on another proposal
+- A stale timer acts in a later block or on another proposal, or an undecodable unrelated active proposal blocks polling
 - The module rewrites more of the proposal than the plan height and the voting end time
 
-**Key files**: `x/fastupgrade/keeper/hooks.go`, `x/fastupgrade/keeper/abci.go`, `x/fastupgrade/keeper/support.go`, `x/fastupgrade/keeper/msg_server.go`, `x/fastupgrade/types/params.go`, `x/fastupgrade/types/compat.go`, `x/fastupgrade/types/version.go`, EndBlocker order in `app/app.go`, enablement in `app/upgrades/v12/`
+**Key files**: `x/fastupgrade/keeper/abci.go`, `x/fastupgrade/keeper/support.go`, `x/fastupgrade/keeper/msg_server.go`, `x/fastupgrade/types/params.go`, `x/fastupgrade/types/compat.go`, `x/fastupgrade/types/version.go`, EndBlocker order in `app/app.go`, enablement in `app/upgrades/v12/`
 
 **What to check**:
 - Eligibility: a proposer in the `proposers` param (an empty list allows nobody), one message, a strict `vMAJOR.MINOR.PATCH` name, the same major and a higher minor than the last completed upgrade, a name that has not run, and a valid plan
 - The validator gate counts only the operator votes of bonded validators, weighted by bonded tokens. The tally check runs gov's `Tally` on a scratch context that is never written
 - The fastupgrade EndBlocker runs before gov's and staking's
+- Polling runs only when no timer is running and `height % poll_interval_blocks == 0`, skipping due queue keys and undecodable unrelated proposals. While a timer is running, `resolveTimer` runs on every block
 - Another proposal that ends in block H-1 postpones H. The proposal's own deadline always wins
 - `MsgUpdateParams` checks the authority. Enabled params must be compatible with gov's params
-- The vote hook writes only to the module's KV store and does no scratch work
-- The EndBlocker clears the nominations in every block on every path. Genesis exports only the params
+- Genesis exports only the params
 - Not findings: any account can postpone H with a proposal that ends in block H-1, and `fastupgrade_started` can announce an H that the proposal's own deadline then prevents. A proposal whose `authority` does not match the gov address text can close early and fail at execution. Neither path schedules an upgrade from that proposal. With stock gov, validators can change their votes before the deadline, so gov can reject the proposal without trying to execute it.
 
 ## Cosmos SDK-Specific Concerns

@@ -62,7 +62,7 @@ func CreateUpgradeHandler(
 		case err != nil:
 			return nil, err
 		default:
-			logger.Info("Enabled x/fastupgrade", "timelock_blocks", params.TimelockBlocks, "threshold", params.Threshold, "proposers", params.Proposers)
+			logger.Info("Enabled x/fastupgrade", "timelock_blocks", params.TimelockBlocks, "threshold", params.Threshold, "poll_interval_blocks", params.PollIntervalBlocks, "proposers", params.Proposers)
 		}
 
 		return vm, nil

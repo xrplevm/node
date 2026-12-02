@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,10 +23,8 @@ import (
 // EndBlock runs the module in a scratch copy of state and saves it only when
 // everything succeeded. On an error or a panic it discards that copy, drops
 // only the timer, and returns nil, so the module's checks do not halt the chain.
-// On every path it then clears this block's nominations from the real state.
 func (k Keeper) EndBlock(goCtx context.Context) error {
 	ctx := sdk.UnwrapSDKContext(goCtx)
-	defer k.clearNominations(ctx)
 
 	cacheCtx, writeCache := ctx.CacheContext()
 	err := k.endBlockNoPanic(cacheCtx)
@@ -62,12 +61,6 @@ func (k Keeper) cancelTimerOnInternalError(ctx sdk.Context) error {
 	return k.cancelTimer(ctx, timer, types.ReasonInternalError)
 }
 
-func (k Keeper) clearNominations(ctx sdk.Context) {
-	if err := k.Nominations.Clear(ctx, nil); err != nil {
-		k.Logger(ctx).Error("failed to clear fast upgrade nominations", "error", err)
-	}
-}
-
 // endBlockNoPanic runs endBlock and returns a panic as an error. A panic in
 // an end block stops every node at that block, so it would halt the chain.
 func (k Keeper) endBlockNoPanic(ctx sdk.Context) (err error) {
@@ -93,9 +86,9 @@ func (k Keeper) endBlock(ctx sdk.Context) error {
 	}
 	// Timer.Get returns a value, which cannot be nil, so the error tells the
 	// two cases apart: nil means a timer is stored, ErrNotFound means none.
-	running := err == nil
+	isTimerRunning := err == nil
 	if !params.Enabled {
-		if !running {
+		if !isTimerRunning {
 			return nil
 		}
 		return k.cancelTimer(ctx, timer, types.ReasonDisabled)
@@ -104,10 +97,13 @@ func (k Keeper) endBlock(ctx sdk.Context) error {
 	if err != nil {
 		return err
 	}
-	if running {
+	if isTimerRunning {
 		return k.resolveTimer(ctx, timer, params, threshold)
 	}
-	return k.checkNominations(ctx, params, threshold)
+	if !isPollBlock(ctx.BlockHeight(), params.PollIntervalBlocks) {
+		return nil
+	}
+	return k.checkActiveProposals(ctx, params, threshold)
 }
 
 // resolveTimer waits until H-1, then tries to close the vote early. A timer
@@ -149,33 +145,66 @@ func (k Keeper) cancelTimer(ctx sdk.Context, timer types.Timer, reason types.Rea
 	return nil
 }
 
-// checkNominations checks this block's nominations, newest first. The first
-// proposal that passes the validator gate decides the block, so at most one
-// full tally runs.
-func (k Keeper) checkNominations(ctx sdk.Context, params types.Params, threshold sdkmath.LegacyDec) error {
-	// H is the same for every nomination of this block.
+// checkActiveProposals scans active voting proposals on a poll block, newest
+// proposal ID first. The first proposal that passes the validator gate decides
+// the block, so at most one full tally runs.
+func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params, threshold sdkmath.LegacyDec) error {
+	if len(params.Proposers) == 0 {
+		return nil
+	}
+
 	upgradeHeight, err := addBlocks(ctx.BlockHeight(), params.TimelockBlocks)
 	if err != nil {
 		return err
 	}
-	iter, err := k.Nominations.Iterate(ctx, new(collections.Range[uint64]).Descending())
+
+	pending, err := k.upgradePlanExists(ctx)
+	if err != nil || pending {
+		return err
+	}
+
+	iter, err := k.gov.ActiveProposalsQueue.Iterate(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer iter.Close()
-
+	var ids []uint64
 	for ; iter.Valid(); iter.Next() {
-		id, err := iter.Key()
+		key, err := iter.Key()
 		if err != nil {
+			_ = iter.Close()
 			return err
 		}
+
+		// ActiveProposalsQueue keys are (VotingEndTime, ProposalID). Skip proposals
+		// due in this block: gov handles them later in EndBlock.
+		votingEndTime, proposalID := key.K1(), key.K2()
+		if votingEndTime.After(ctx.BlockTime()) {
+			ids = append(ids, proposalID)
+		}
+	}
+	if err := iter.Close(); err != nil {
+		return err
+	}
+
+	// Sort newest proposal ID first so the check order is clear regardless of
+	// ActiveProposalsQueue's deadline order. This only matters when two
+	// eligible proposals are both ready on the same poll block.
+	slices.Sort(ids)
+	slices.Reverse(ids)
+
+	for _, id := range ids {
 		p, voting, err := k.votingProposal(ctx, id)
+		if errors.Is(err, collections.ErrEncoding) {
+			k.Logger(ctx).Error("skipping undecodable active proposal", "proposal", id, "error", err)
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		if !voting {
 			continue
 		}
+
 		// The proposal has its own plan height, and at the final check in
 		// block H-1 that height must not be in the past, or the timer is
 		// dropped. A timer for a plan height below H-1 can never succeed. It
@@ -303,6 +332,13 @@ func (k Keeper) postponeTimer(ctx sdk.Context, timer types.Timer, postpone uint6
 		sdk.NewAttribute(types.AttributeKeyUpgradeHeight, strconv.FormatInt(upgradeHeight, 10)),
 	))
 	return nil
+}
+
+func isPollBlock(height int64, interval uint64) bool {
+	if height <= 0 {
+		return false
+	}
+	return uint64(height)%interval == 0
 }
 
 func addBlocks(height int64, blocks uint64) (int64, error) {

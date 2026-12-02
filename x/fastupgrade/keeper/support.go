@@ -38,8 +38,8 @@ func (k Keeper) eligibleMinorMessage(ctx sdk.Context, p govv1.Proposal, proposer
 	if msg.Plan.ValidateBasic() != nil {
 		return nil, nil
 	}
-	// x/upgrade refuses a plan below the current height, so stock gov would
-	// fail this proposal. minPlanHeight is never below the current height.
+	// minPlanHeight is H-1 at timer start (so a plan that would expire before
+	// the final check does not start a timer) and ctx.BlockHeight() at H-1.
 	if msg.Plan.Height < minPlanHeight {
 		return nil, nil
 	}
@@ -55,6 +55,8 @@ func (k Keeper) eligibleMinorMessage(ctx sdk.Context, p govv1.Proposal, proposer
 	if !ok || !target.IsMinorBumpOf(base) {
 		return nil, nil
 	}
+	// Reject plan names that already ran: x/upgrade refuses to run the same
+	// upgrade name twice, and GetDoneHeight returns 0 when it has not run.
 	doneHeight, err := k.upgrade.GetDoneHeight(ctx, msg.Plan.Name)
 	if err != nil {
 		return nil, err

@@ -64,7 +64,7 @@ func TestMain(m *testing.M) {
 
 // fixture runs keeper and gov code on a real app, with the real gov, staking,
 // and x/upgrade keepers, not with mocks. Most of the module's logic is its
-// interaction with those modules, for example gov's tally and vote hook. A
+// interaction with those modules, for example gov's tally and proposal queue. A
 // mock would return only what the test told it, so it would prove nothing.
 //
 // Blocks are simulated on one context: nextBlock bumps height and time.
@@ -217,12 +217,6 @@ func split(yesWeight, noWeight string) govv1.WeightedVoteOptions {
 	}
 }
 
-func (f *fixture) nominated(id uint64) bool {
-	has, err := f.k.Nominations.Has(f.ctx, id)
-	require.NoError(f.t, err)
-	return has
-}
-
 // fullEndBlock runs our EndBlocker and then gov's, the app's order.
 func (f *fixture) fullEndBlock() {
 	f.t.Helper()
@@ -255,7 +249,7 @@ func (f *fixture) setParams(enabled bool, timelock uint64, threshold string) {
 		Authority: f.govAddr,
 		Params: types.Params{
 			Enabled: enabled, TimelockBlocks: timelock, Threshold: threshold, PostponeBlocks: types.DefaultPostponeBlocks,
-			Proposers: []string{f.other.String()},
+			Proposers: []string{f.other.String()}, PollIntervalBlocks: types.DefaultPollIntervalBlocks,
 		},
 	})
 	require.NoError(f.t, err)

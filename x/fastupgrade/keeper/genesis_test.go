@@ -17,7 +17,7 @@ func TestKeeper_ExportGenesis(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &types.GenesisState{Params: types.Params{
 		Enabled: true, TimelockBlocks: 150, Threshold: "0.850000000000000000", PostponeBlocks: 10,
-		Proposers: []string{f.other.String()},
+		Proposers: []string{f.other.String()}, PollIntervalBlocks: 50,
 	}}, gs)
 }
 
@@ -36,7 +36,7 @@ func TestKeeper_InitGenesis(t *testing.T) {
 			// Gov compatibility is a runtime check, so an export taken after
 			// gov params drifted still imports.
 			name:   "should pass - enabled with a threshold incompatible with gov",
-			params: types.Params{Enabled: true, TimelockBlocks: 150, Threshold: "0.5", PostponeBlocks: 10},
+			params: types.Params{Enabled: true, TimelockBlocks: 150, Threshold: "0.5", PostponeBlocks: 10, PollIntervalBlocks: 50},
 		},
 	}
 

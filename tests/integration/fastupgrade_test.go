@@ -152,17 +152,32 @@ func (s *TestSuite) advanceToHeight(height int64) *abcitypes.ResponseFinalizeBlo
 	return res
 }
 
+func (s *TestSuite) advanceToNextPollBlock() *abcitypes.ResponseFinalizeBlock {
+	interval := int64(fastupgradetypes.DefaultPollIntervalBlocks)
+	h := s.Network().GetContext().BlockHeight()
+	rem := h % interval
+	return s.advanceToHeight(h + interval - rem)
+}
+
 // TestFastUpgrade_EarlyCloseInCommittedBlocks drives the fast path through
-// committed blocks: validators vote in one block, the timer starts in that
-// block's EndBlock, and at H-1 gov executes the repacked plan in the same
-// block. H-1 is one timelock after the vote, long before votingPeriod ends.
+// committed blocks: validators vote on a non-poll block (no timer starts),
+// the next poll block starts the timer, and at H-1 gov executes the repacked
+// plan in the same block. H-1 is one timelock after the poll block, long
+// before votingPeriod ends.
 func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 	s.enableFastUpgrade()
 	id := s.proposeMinorUpgrade()
 
 	res := s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
 	voteHeight := s.Network().GetContext().BlockHeight()
-	H := voteHeight + int64(fastupgradetypes.DefaultTimelockBlocks)
+	require.NotZero(s.T(), voteHeight%int64(fastupgradetypes.DefaultPollIntervalBlocks))
+	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeStarted))
+	_, ok := s.committedTimer()
+	require.False(s.T(), ok)
+
+	res = s.advanceToNextPollBlock()
+	pollHeight := s.Network().GetContext().BlockHeight()
+	H := pollHeight + int64(fastupgradetypes.DefaultTimelockBlocks)
 
 	started := blockEvents(res, fastupgradetypes.EventTypeStarted)
 	require.Len(s.T(), started, 1)
@@ -172,12 +187,6 @@ func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 	timer, ok := s.committedTimer()
 	require.True(s.T(), ok)
 	require.Equal(s.T(), fastupgradetypes.Timer{ProposalId: id, UpgradeHeight: H}, timer)
-
-	// The nomination existed during the vote block's EndBlock (the timer
-	// started), and that EndBlock cleared it before the commit.
-	has, err := s.Network().FastUpgradeKeeper().Nominations.Has(s.Network().GetContext(), id)
-	require.NoError(s.T(), err)
-	require.False(s.T(), has)
 
 	// The start tally ran on a scratch copy: every vote is still committed.
 	require.Equal(s.T(), numValidators, s.committedVotes(id))
@@ -214,13 +223,14 @@ func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 
 // TestFastUpgrade_ProposerNotInListUsesStockGov checks the proposers list in
 // committed blocks: the same upgrade from a key that is not in the list gets
-// no timer when every validator votes Yes, and stock gov passes it at the
-// original deadline and height.
+// no timer on the poll block when every validator votes Yes, and stock gov
+// passes it at the original deadline and height.
 func (s *TestSuite) TestFastUpgrade_ProposerNotInListUsesStockGov() {
 	s.enableFastUpgrade()
 	id := s.proposeMinorUpgradeFrom(1)
 
-	res := s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
+	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
+	res := s.advanceToNextPollBlock()
 	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeStarted))
 	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeNotStarted))
 	_, ok := s.committedTimer()
@@ -244,6 +254,7 @@ func (s *TestSuite) TestFastUpgrade_VoteChangeFallsBackToStockGov() {
 	original := s.committedProposal(id)
 
 	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
+	s.advanceToNextPollBlock()
 	timer, ok := s.committedTimer()
 	require.True(s.T(), ok)
 
@@ -297,6 +308,7 @@ func (s *TestSuite) TestFastUpgrade_RemovalAtFinalCheckPostponesTimer() {
 	id := s.proposeMinorUpgrade()
 	s.voteInOneBlock(removal, govv1.OptionYes, s.allValidators()...)
 	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
+	s.advanceToNextPollBlock()
 	timer, ok := s.committedTimer()
 	require.True(s.T(), ok)
 

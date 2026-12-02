@@ -77,6 +77,24 @@ func TestParams_Validate(t *testing.T) {
 			expectedErr: types.ErrInvalidParams,
 		},
 		{
+			name:   "should pass - poll interval at the minimum",
+			mutate: func(p *types.Params) { p.PollIntervalBlocks = 1 },
+		},
+		{
+			name:        "should fail - poll interval below the minimum",
+			mutate:      func(p *types.Params) { p.PollIntervalBlocks = 0 },
+			expectedErr: types.ErrInvalidParams,
+		},
+		{
+			name:   "should pass - poll interval at the maximum",
+			mutate: func(p *types.Params) { p.PollIntervalBlocks = 100000 },
+		},
+		{
+			name:        "should fail - poll interval above the maximum",
+			mutate:      func(p *types.Params) { p.PollIntervalBlocks = 100001 },
+			expectedErr: types.ErrInvalidParams,
+		},
+		{
 			name:   "should pass - threshold of one",
 			mutate: func(p *types.Params) { p.Threshold = "1" },
 		},

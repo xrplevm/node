@@ -422,8 +422,10 @@ func New(
 	// Set legacy router for backwards compatibility with gov v1beta1
 	govKeeper.SetLegacyRouter(govRouter)
 
-	// The fast upgrade keeper reads app.GovKeeper through a pointer, so it can
-	// be built before the gov keeper that holds its hooks.
+	app.GovKeeper = *govKeeper.SetHooks(
+		govtypes.NewMultiGovHooks(),
+	)
+
 	app.FastUpgradeKeeper = fastupgradekeeper.NewKeeper(
 		appCodec,
 		runtime.NewKVStoreService(keys[fastupgradetypes.StoreKey]),
@@ -431,10 +433,6 @@ func New(
 		&app.GovKeeper,
 		app.StakingKeeper,
 		app.UpgradeKeeper,
-	)
-
-	app.GovKeeper = *govKeeper.SetHooks(
-		govtypes.NewMultiGovHooks(app.FastUpgradeKeeper.Hooks()),
 	)
 
 	// Ethermint keepers
