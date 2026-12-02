@@ -95,44 +95,6 @@ func TestParams_Validate(t *testing.T) {
 			expectedErr: types.ErrInvalidParams,
 		},
 		{
-			name:   "should pass - threshold of one",
-			mutate: func(p *types.Params) { p.Threshold = "1" },
-		},
-		{
-			name:   "should pass - smallest threshold",
-			mutate: func(p *types.Params) { p.Threshold = "0.000000000000000001" },
-		},
-		{
-			name:        "should fail - threshold of zero",
-			mutate:      func(p *types.Params) { p.Threshold = "0" },
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:        "should fail - negative threshold",
-			mutate:      func(p *types.Params) { p.Threshold = "-0.5" },
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:        "should fail - threshold above one",
-			mutate:      func(p *types.Params) { p.Threshold = "1.000000000000000001" },
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:        "should fail - threshold with 19 decimals",
-			mutate:      func(p *types.Params) { p.Threshold = "0.8500000000000000001" },
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:        "should fail - empty threshold",
-			mutate:      func(p *types.Params) { p.Threshold = "" },
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:        "should fail - threshold is not a number",
-			mutate:      func(p *types.Params) { p.Threshold = "abc" },
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
 			name:   "should pass - two proposers",
 			mutate: func(p *types.Params) { p.Proposers = []string{proposerA, proposerB} },
 		},

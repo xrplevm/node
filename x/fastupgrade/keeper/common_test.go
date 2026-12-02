@@ -31,9 +31,6 @@ import (
 )
 
 const (
-	// incompatibleGovThreshold exceeds the 0.85 fast-path threshold.
-	incompatibleGovThreshold = "0.9"
-
 	numValidators  = 5
 	originalHeight = int64(1_000_000)
 	startHeight    = int64(100)
@@ -113,7 +110,7 @@ func newFixtureWithoutBaseVersion(t *testing.T) *fixture {
 		govAddr: authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 	}
 	f.ctx = atBlock(net.GetContext(), startHeight, net.GetContext().BlockTime())
-	f.setParams(true, types.DefaultTimelockBlocks, types.DefaultThreshold.String())
+	f.setParams(true, types.DefaultTimelockBlocks)
 	return f
 }
 
@@ -243,12 +240,12 @@ func (f *fixture) timer() (types.Timer, bool) {
 }
 
 // setParams keeps f.other as the only proposer.
-func (f *fixture) setParams(enabled bool, timelock uint64, threshold string) {
+func (f *fixture) setParams(enabled bool, timelock uint64) {
 	f.t.Helper()
 	_, err := keeper.NewMsgServerImpl(f.k).UpdateParams(f.ctx, &types.MsgUpdateParams{
 		Authority: f.govAddr,
 		Params: types.Params{
-			Enabled: enabled, TimelockBlocks: timelock, Threshold: threshold, PostponeBlocks: types.DefaultPostponeBlocks,
+			Enabled: enabled, TimelockBlocks: timelock, PostponeBlocks: types.DefaultPostponeBlocks,
 			Proposers: []string{f.other.String()}, PollIntervalBlocks: types.DefaultPollIntervalBlocks,
 		},
 	})
@@ -350,10 +347,10 @@ func (f *fixture) events(eventType string) []map[string]string {
 }
 
 // fastUpgradeEvents returns how many events of the module the current block
-// has, over all five event types.
+// has, over all four event types.
 func (f *fixture) fastUpgradeEvents() int {
 	n := 0
-	for _, et := range []string{types.EventTypeStarted, types.EventTypeNotStarted, types.EventTypeDropped, types.EventTypePostponed, types.EventTypeEarlyClose} {
+	for _, et := range []string{types.EventTypeStarted, types.EventTypeDropped, types.EventTypePostponed, types.EventTypeEarlyClose} {
 		n += len(f.events(et))
 	}
 	return n
@@ -370,24 +367,16 @@ func (f *fixture) requireSingleEvent(eventType string, want map[string]string) {
 }
 
 // requireStartOutcome checks the result of a start block for the proposal:
-// a timer with fastupgrade_started, or no timer with fastupgrade_not_started
-// and the reason, or no timer and no event when the reason is empty.
-func (f *fixture) requireStartOutcome(id uint64, started bool, reason string) {
+// a timer with fastupgrade_started, or no timer and no event.
+func (f *fixture) requireStartOutcome(id uint64, started bool) {
 	f.t.Helper()
 	_, ok := f.timer()
 	require.Equal(f.t, started, ok)
-	proposalID := strconv.FormatUint(id, 10)
-	switch {
-	case started:
-		f.requireSingleEvent(types.EventTypeStarted, map[string]string{types.AttributeKeyProposalID: proposalID})
-	case reason != "":
-		f.requireSingleEvent(types.EventTypeNotStarted, map[string]string{
-			types.AttributeKeyProposalID: proposalID,
-			types.AttributeKeyReason:     reason,
-		})
-	default:
-		require.Zero(f.t, f.fastUpgradeEvents())
+	if started {
+		f.requireSingleEvent(types.EventTypeStarted, map[string]string{types.AttributeKeyProposalID: strconv.FormatUint(id, 10)})
+		return
 	}
+	require.Zero(f.t, f.fastUpgradeEvents())
 }
 
 // requireDropped checks that the timer is gone and that the block has one

@@ -3,7 +3,6 @@ package types
 import (
 	"slices"
 
-	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
@@ -31,22 +30,18 @@ const (
 	MaxProposers = 16
 )
 
-// DefaultThreshold is 0.85 in gov's 18-decimal format.
-var DefaultThreshold = math.LegacyNewDecWithPrec(85, 2)
-
 // DefaultParams returns the disabled default parameters. The proposers list
 // is empty, so no proposal can use the fast path until gov adds a proposer.
 func DefaultParams() Params {
 	return Params{
 		Enabled:            false,
 		TimelockBlocks:     DefaultTimelockBlocks,
-		Threshold:          DefaultThreshold.String(),
 		PostponeBlocks:     DefaultPostponeBlocks,
 		PollIntervalBlocks: DefaultPollIntervalBlocks,
 	}
 }
 
-// Validate checks the parameters without reading gov state.
+// Validate checks the parameters.
 func (p Params) Validate() error {
 	if p.TimelockBlocks < MinTimelockBlocks || p.TimelockBlocks > MaxTimelockBlocks {
 		return ErrInvalidParams.Wrapf("timelock_blocks must be in [%d, %d], got %d", MinTimelockBlocks, MaxTimelockBlocks, p.TimelockBlocks)
@@ -71,18 +66,5 @@ func (p Params) Validate() error {
 			return ErrInvalidParams.Wrapf("proposers: duplicate %s", proposer)
 		}
 	}
-	_, err := p.ThresholdDec()
-	return err
-}
-
-// ThresholdDec parses the threshold and checks it is in (0, 1].
-func (p Params) ThresholdDec() (math.LegacyDec, error) {
-	threshold, err := math.LegacyNewDecFromStr(p.Threshold)
-	if err != nil {
-		return math.LegacyDec{}, ErrInvalidParams.Wrapf("threshold %q: %s", p.Threshold, err)
-	}
-	if !threshold.IsPositive() || threshold.GT(math.LegacyOneDec()) {
-		return math.LegacyDec{}, ErrInvalidParams.Wrapf("threshold must be in (0, 1], got %s", threshold)
-	}
-	return threshold, nil
+	return nil
 }

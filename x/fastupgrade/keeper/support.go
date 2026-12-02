@@ -2,15 +2,12 @@ package keeper
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	"cosmossdk.io/collections"
-	"cosmossdk.io/math"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
-	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/xrplevm/node/v12/x/fastupgrade/types"
 )
@@ -87,120 +84,16 @@ func (k Keeper) upgradePlanExists(ctx sdk.Context) (bool, error) {
 	return err == nil, err
 }
 
-// checkGovCompatibility checks threshold against gov's current params.
-func (k Keeper) checkGovCompatibility(ctx sdk.Context, threshold math.LegacyDec) error {
-	govParams, err := k.gov.Params.Get(ctx)
-	if err != nil {
-		return err
-	}
-	return types.CheckGovCompatibility(threshold, govParams)
-}
-
-// yesWeight sums the Yes weights of a vote. A plain Yes vote weighs 1.
-func yesWeight(vote govv1.Vote) (math.LegacyDec, error) {
-	weight := math.LegacyZeroDec()
-	for _, option := range vote.Options {
-		if option.Option != govv1.OptionYes {
-			continue
-		}
-		w, err := math.LegacyNewDecFromStr(option.Weight)
-		if err != nil {
-			return math.LegacyDec{}, err
-		}
-		weight = weight.Add(w)
-	}
-	return weight, nil
-}
-
-// meetsThreshold reports yes >= threshold * bonded. yes is a sum of
-// weight.MulInt(tokens) terms, and threshold.MulInt(bonded) is exact, so the
-// comparison has no rounding. An empty bonded pool never meets the threshold.
-func meetsThreshold(yes, threshold math.LegacyDec, bonded math.Int) bool {
-	return bonded.IsPositive() && yes.GTE(threshold.MulInt(bonded))
-}
-
-// validatorGate reports whether bonded validators voting Yes hold at least
-// threshold of the bonded pool. It reads one vote per bonded validator.
-func (k Keeper) validatorGate(ctx sdk.Context, proposalID uint64, threshold math.LegacyDec) (bool, error) {
-	bonded, err := k.staking.TotalBondedTokens(ctx)
-	if err != nil {
-		return false, err
-	}
-	yes := math.LegacyZeroDec()
-	var walkErr error
-	err = k.staking.IterateBondedValidatorsByPower(ctx, func(_ int64, val stakingtypes.ValidatorI) bool {
-		operator, err := k.staking.ValidatorAddressCodec().StringToBytes(val.GetOperator())
-		if err != nil {
-			walkErr = err
-			return true
-		}
-		vote, err := k.gov.Votes.Get(ctx, collections.Join(proposalID, sdk.AccAddress(operator)))
-		if errors.Is(err, collections.ErrNotFound) {
-			return false
-		}
-		if err != nil {
-			walkErr = err
-			return true
-		}
-		weight, err := yesWeight(vote)
-		if err != nil {
-			walkErr = err
-			return true
-		}
-		yes = yes.Add(weight.MulInt(val.GetBondedTokens()))
-		return false
-	})
-	if err != nil {
-		return false, err
-	}
-	if walkErr != nil {
-		return false, walkErr
-	}
-	return meetsThreshold(yes, threshold, bonded), nil
-}
-
-// supportCheck is the support check used at timer start and at H-1: the cheap
-// validator gate first, the full tally last.
-func (k Keeper) supportCheck(ctx sdk.Context, p govv1.Proposal, threshold math.LegacyDec) (types.Reason, error) {
-	ready, err := k.validatorGate(ctx, p.Id, threshold)
-	if err != nil {
-		return "", err
-	}
-	if !ready {
-		return types.ReasonGateBelowThreshold, nil
-	}
-	err = k.checkGovCompatibility(ctx, threshold)
-	if errors.Is(err, types.ErrIncompatibleWithGov) {
-		k.Logger(ctx).Info("fast upgrade threshold is incompatible with gov params", "proposal", p.Id, "error", err)
-		return types.ReasonIncompatibleWithGov, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return k.tallyCheck(ctx, p, threshold)
-}
-
 // tallyCheck runs gov's stock Tally on a scratch copy of state that is never
 // written back: Tally deletes every vote it counts.
-func (k Keeper) tallyCheck(ctx sdk.Context, p govv1.Proposal, threshold math.LegacyDec) (types.Reason, error) {
+func (k Keeper) tallyCheck(ctx sdk.Context, p govv1.Proposal) (types.Reason, error) {
 	cacheCtx, _ := ctx.CacheContext()
-	passes, _, result, err := k.gov.Tally(cacheCtx, p)
+	passes, _, _, err := k.gov.Tally(cacheCtx, p)
 	if err != nil {
 		return "", err
 	}
 	if !passes {
 		return types.ReasonGovTallyRejected, nil
-	}
-	yes, ok := math.NewIntFromString(result.YesCount)
-	if !ok {
-		return "", fmt.Errorf("gov yes count %q is not an integer", result.YesCount)
-	}
-	bonded, err := k.staking.TotalBondedTokens(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !meetsThreshold(math.LegacyNewDecFromInt(yes), threshold, bonded) {
-		return types.ReasonTallyBelowThreshold, nil
 	}
 	return types.ReasonOK, nil
 }

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"cosmossdk.io/collections"
-	sdkmath "cosmossdk.io/math"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -93,23 +92,19 @@ func (k Keeper) endBlock(ctx sdk.Context) error {
 		}
 		return k.cancelTimer(ctx, timer, types.ReasonDisabled)
 	}
-	threshold, err := params.ThresholdDec()
-	if err != nil {
-		return err
-	}
 	if isTimerRunning {
-		return k.resolveTimer(ctx, timer, params, threshold)
+		return k.resolveTimer(ctx, timer, params)
 	}
 	if !isPollBlock(ctx.BlockHeight(), params.PollIntervalBlocks) {
 		return nil
 	}
-	return k.checkActiveProposals(ctx, params, threshold)
+	return k.checkActiveProposals(ctx, params)
 }
 
 // resolveTimer waits until H-1, then tries to close the vote early. A timer
 // does not outlive its proposal's deadline: gov ends that vote later in this
 // block, and stock gov decides.
-func (k Keeper) resolveTimer(ctx sdk.Context, timer types.Timer, params types.Params, threshold sdkmath.LegacyDec) error {
+func (k Keeper) resolveTimer(ctx sdk.Context, timer types.Timer, params types.Params) error {
 	p, voting, err := k.votingProposal(ctx, timer.ProposalId)
 	if err != nil {
 		return err
@@ -127,7 +122,7 @@ func (k Keeper) resolveTimer(ctx sdk.Context, timer types.Timer, params types.Pa
 	}
 	// Here the proposal is in its voting period, its deadline is in the
 	// future, and this block is exactly H-1.
-	return k.closeVoteEarly(ctx, p, timer, params, threshold)
+	return k.closeVoteEarly(ctx, p, timer, params)
 }
 
 // cancelTimer removes the timer without firing and emits Dropped.
@@ -146,9 +141,9 @@ func (k Keeper) cancelTimer(ctx sdk.Context, timer types.Timer, reason types.Rea
 }
 
 // checkActiveProposals scans active voting proposals on a poll block, newest
-// proposal ID first. The first proposal that passes the validator gate decides
-// the block, so at most one full tally runs.
-func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params, threshold sdkmath.LegacyDec) error {
+// proposal ID first, and starts a timer for the first proposal that passes
+// eligibility and gov's tally.
+func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params) error {
 	if len(params.Proposers) == 0 {
 		return nil
 	}
@@ -213,20 +208,17 @@ func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params, thres
 		//
 		// Example: block 100 and timelock 150 give H = 250, and a plan height
 		// of 200 gets no timer, because 200 is below 249.
-		msg, reason, err := k.guards(ctx, p, params.Proposers, upgradeHeight-1, threshold)
+		msg, reason, err := k.guards(ctx, p, params.Proposers, upgradeHeight-1)
 		if err != nil {
 			return err
 		}
 		switch reason {
 		case types.ReasonOK:
 			return k.startTimer(ctx, id, msg.Plan, upgradeHeight)
-		case types.ReasonGateBelowThreshold, types.ReasonNaturalDeadline, types.ReasonNotEligible:
-			continue
 		case types.ReasonPlanPending:
 			return nil
 		default:
-			k.emitNotStarted(ctx, id, reason)
-			return nil
+			continue
 		}
 	}
 	return nil
@@ -247,15 +239,6 @@ func (k Keeper) startTimer(ctx sdk.Context, proposalID uint64, plan upgradetypes
 	return nil
 }
 
-func (k Keeper) emitNotStarted(ctx sdk.Context, proposalID uint64, reason types.Reason) {
-	k.Logger(ctx).Info("fast upgrade timer not started", "proposal", proposalID, "reason", string(reason))
-	ctx.EventManager().EmitEvent(sdk.NewEvent(
-		types.EventTypeNotStarted,
-		sdk.NewAttribute(types.AttributeKeyProposalID, strconv.FormatUint(proposalID, 10)),
-		sdk.NewAttribute(types.AttributeKeyReason, string(reason)),
-	))
-}
-
 // closeVoteEarly is the final check at H-1. It runs every check before it
 // writes anything to gov. If all checks pass, it sets the plan height to H
 // and ends the voting period now. Gov's EndBlocker runs after this module and
@@ -268,8 +251,8 @@ func (k Keeper) emitNotStarted(ctx sdk.Context, proposalID uint64, reason types.
 // proposal is due in this block, closeVoteEarly does not close the vote. It
 // moves H later and runs the final check again at the new H-1, after gov
 // processed the other proposal.
-func (k Keeper) closeVoteEarly(ctx sdk.Context, p govv1.Proposal, timer types.Timer, params types.Params, threshold sdkmath.LegacyDec) error {
-	msg, reason, err := k.guards(ctx, p, params.Proposers, ctx.BlockHeight(), threshold)
+func (k Keeper) closeVoteEarly(ctx sdk.Context, p govv1.Proposal, timer types.Timer, params types.Params) error {
+	msg, reason, err := k.guards(ctx, p, params.Proposers, ctx.BlockHeight())
 	if err != nil {
 		return err
 	}
@@ -349,7 +332,7 @@ func addBlocks(height int64, blocks uint64) (int64, error) {
 }
 
 // guards runs the fast-path checks shared by timer start and H-1.
-func (k Keeper) guards(ctx sdk.Context, p govv1.Proposal, proposers []string, minPlanHeight int64, threshold sdkmath.LegacyDec) (*upgradetypes.MsgSoftwareUpgrade, types.Reason, error) {
+func (k Keeper) guards(ctx sdk.Context, p govv1.Proposal, proposers []string, minPlanHeight int64) (*upgradetypes.MsgSoftwareUpgrade, types.Reason, error) {
 	if !p.VotingEndTime.After(ctx.BlockTime()) {
 		return nil, types.ReasonNaturalDeadline, nil
 	}
@@ -367,7 +350,7 @@ func (k Keeper) guards(ctx sdk.Context, p govv1.Proposal, proposers []string, mi
 	if pending {
 		return nil, types.ReasonPlanPending, nil
 	}
-	reason, err := k.supportCheck(ctx, p, threshold)
+	reason, err := k.tallyCheck(ctx, p)
 	return msg, reason, err
 }
 

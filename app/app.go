@@ -431,7 +431,6 @@ func New(
 		runtime.NewKVStoreService(keys[fastupgradetypes.StoreKey]),
 		authAddress,
 		&app.GovKeeper,
-		app.StakingKeeper,
 		app.UpgradeKeeper,
 	)
 

@@ -6,8 +6,7 @@ import (
 	"github.com/xrplevm/node/v12/x/fastupgrade/types"
 )
 
-// InitGenesis stores the genesis params. Gov compatibility is not checked
-// here: it is checked before every tally, so an export always imports.
+// InitGenesis stores the genesis params.
 func (k Keeper) InitGenesis(ctx sdk.Context, gs types.GenesisState) error {
 	if err := gs.Validate(); err != nil {
 		return err

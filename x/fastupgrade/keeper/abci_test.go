@@ -9,7 +9,6 @@ import (
 
 	"cosmossdk.io/collections"
 	collcodec "cosmossdk.io/collections/codec"
-	sdkmath "cosmossdk.io/math"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/runtime"
@@ -54,74 +53,50 @@ func TestKeeper_EndBlock_TimerStartKeepsVotesAndTally(t *testing.T) {
 	require.Equal(t, tokens.MulRaw(numValidators).String(), after.YesCount)
 }
 
-func TestKeeper_EndBlock_ValidatorGate(t *testing.T) {
+func TestKeeper_EndBlock_GovTally(t *testing.T) {
 	tt := []struct {
 		name            string
-		threshold       string
 		votes           func(f *fixture, id uint64)
 		expectedStarted bool
 	}{
 		{
-			name:      "should not start the timer - 4 of 5 is below 0.85",
-			threshold: "0.85",
-			votes:     func(f *fixture, id uint64) { f.votes(id, 4, yes()) },
+			name:  "should not start the timer - below gov quorum",
+			votes: func(f *fixture, id uint64) { f.votes(id, 1, yes()) },
 		},
 		{
-			name:            "should start the timer - 4 of 5 equals 0.8",
-			threshold:       "0.8",
-			votes:           func(f *fixture, id uint64) { f.votes(id, 4, yes()) },
+			name:            "should start the timer - gov tally passes",
+			votes:           func(f *fixture, id uint64) { f.votes(id, 2, yes()) },
 			expectedStarted: true,
 		},
 		{
-			name:      "should not start the timer - 4 of 5 is one unit below the threshold",
-			threshold: "0.800000000000000001",
-			votes:     func(f *fixture, id uint64) { f.votes(id, 4, yes()) },
-		},
-		{
-			name:      "should start the timer - weighted yes counts its weight",
-			threshold: "0.85",
+			name: "should not start the timer - no votes reject gov tally",
 			votes: func(f *fixture, id uint64) {
-				f.votes(id, 4, yes())
-				f.vote(id, f.vals[4], split("0.5", "0.5"))
+				f.votes(id, 2, yes())
+				f.vote(id, f.vals[2], no())
+				f.vote(id, f.vals[3], no())
 			},
-			expectedStarted: true,
 		},
 		{
-			name:      "should not start the timer - weighted yes is below the threshold",
-			threshold: "0.85",
+			name: "should not start the timer - veto rejects gov tally",
 			votes: func(f *fixture, id uint64) {
 				f.votes(id, 3, yes())
-				f.vote(id, f.vals[3], split("0.5", "0.5"))
-				f.vote(id, f.vals[4], split("0.5", "0.5"))
+				f.vote(id, f.vals[3], govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto))
+				f.vote(id, f.vals[4], govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto))
 			},
 		},
 		{
-			name:      "should not start the timer - non-validator votes are not counted",
-			threshold: "0.85",
+			name: "should start the timer - weighted yes passes gov tally",
 			votes: func(f *fixture, id uint64) {
-				f.votes(id, 4, yes())
-				f.vote(id, f.other, yes())
+				f.votes(id, 2, yes())
+				f.vote(id, f.vals[2], split("0.6", "0.4"))
 			},
+			expectedStarted: true,
 		},
 		{
-			name:      "should start the timer - jailed validator is not in the bonded pool",
-			threshold: "0.85",
+			name: "should start the timer - jailed validator is not in the bonded pool",
 			votes: func(f *fixture, id uint64) {
 				f.jail(f.vals[4])
 				f.votes(id, 4, yes())
-			},
-			expectedStarted: true,
-		},
-		{
-			// One extra base unit per validator makes each weight * tokens
-			// term fractional, while the sum equals threshold * bonded exactly.
-			name:      "should start the timer - weighted terms are not rounded per validator",
-			threshold: "0.8",
-			votes: func(f *fixture, id uint64) {
-				for _, v := range f.vals {
-					f.delegate(f.other, v, sdkmath.OneInt())
-				}
-				f.votes(id, numValidators, split("0.8", "0.2"))
 			},
 			expectedStarted: true,
 		},
@@ -130,13 +105,12 @@ func TestKeeper_EndBlock_ValidatorGate(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			f.setParams(true, 150, tc.threshold)
 			id := f.proposeMinor()
 
 			tc.votes(f, id)
 			f.endBlock()
 
-			f.requireStartOutcome(id, tc.expectedStarted, "")
+			f.requireStartOutcome(id, tc.expectedStarted)
 		})
 	}
 }
@@ -179,12 +153,12 @@ func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 		f.requireSingleEvent(types.EventTypeStarted, nil)
 	})
 
-	t.Run("should start the timer for the older - the newest is below the gate", func(t *testing.T) {
+	t.Run("should start the timer for the older - the newest fails gov tally", func(t *testing.T) {
 		f := newFixture(t)
 		older := f.proposeMinor()
 		newer := f.propose(f.upgradeMsg("v1.2.0"))
 		f.votes(older, numValidators, yes())
-		f.votes(newer, 3, yes())
+		f.votes(newer, 1, yes())
 		f.endBlock()
 		timer, ok := f.timer()
 		require.True(t, ok)
@@ -207,85 +181,11 @@ func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 		require.Equal(t, older, timer.ProposalId)
 		f.requireSingleEvent(types.EventTypeStarted, nil)
 	})
-
-	// The delegator's veto makes gov's tally reject the newer proposal while
-	// the validator gate passes. The older proposal would pass every check,
-	// so a timer here means that the module tried it after the tally.
-	t.Run("should not start a timer - the newest passes the gate and its tally rejects", func(t *testing.T) {
-		f := newFixture(t)
-		older := f.proposeMinor()
-		newer := f.propose(f.upgradeMsg("v1.2.0"))
-		f.delegate(f.other, f.vals[0], tokens.MulRaw(3))
-		f.votes(older, numValidators, yes())
-		f.votes(newer, numValidators, yes())
-		f.vote(newer, f.other, govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto))
-		f.endBlock()
-		_, ok := f.timer()
-		require.False(t, ok)
-		f.requireSingleEvent(types.EventTypeNotStarted, map[string]string{
-			types.AttributeKeyProposalID: "2",
-			types.AttributeKeyReason:     "gov_tally_rejected",
-		})
-	})
 }
 
-// A delegation is the tests' way to make gov's tally differ from the
-// validator gate: a delegator can vote against its validator. Mainnet has no
-// such delegations, so these cases test tallyCheck, not a mainnet state.
-func TestKeeper_EndBlock_DelegatorVotesCanOnlyStopTheStart(t *testing.T) {
-	tt := []struct {
-		name            string
-		amount          sdkmath.Int
-		option          govv1.VoteOption
-		expectedStarted bool
-		expectedReason  string
-	}{
-		{
-			name:            "should start the timer - delegator yes",
-			amount:          tokens,
-			option:          govv1.OptionYes,
-			expectedStarted: true,
-		},
-		{
-			// Yes is 5 of 6 stakes, 0.833: gov would pass it, and it is
-			// below our 0.85.
-			name:           "should not start the timer - delegator no lowers gov yes count",
-			amount:         tokens,
-			option:         govv1.OptionNo,
-			expectedReason: "tally_below_threshold",
-		},
-		{
-			// The veto is 3 of 8 stakes, 0.375: above gov's veto threshold
-			// of 0.334, so gov rejects it.
-			name:           "should not start the timer - delegator veto rejects gov tally",
-			amount:         tokens.MulRaw(3),
-			option:         govv1.OptionNoWithVeto,
-			expectedReason: "gov_tally_rejected",
-		},
-	}
-
-	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
-			id := f.proposeMinor()
-			f.delegate(f.other, f.vals[0], tc.amount)
-
-			f.votes(id, numValidators, yes())
-			f.vote(id, f.other, govv1.NewNonSplitVoteOption(tc.option))
-			f.endBlock()
-
-			f.requireStartOutcome(id, tc.expectedStarted, tc.expectedReason)
-			require.Equal(t, numValidators+1, f.storedVotes(id))
-		})
-	}
-}
-
-// The checks of guards at the timer start, apart from the validator gate.
+// The checks of guards at the timer start, apart from gov's tally.
 func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 	finalCheck := upgradeHeight - 1
-	incompatibleGov := func(f *fixture, _ uint64) {
-		f.setGovParams(func(p *govv1.Params) { p.Threshold = incompatibleGovThreshold })
-	}
 
 	tt := []struct {
 		name string
@@ -297,9 +197,6 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 		// before runs after the votes, before EndBlock. It is optional.
 		before          func(f *fixture, id uint64)
 		expectedStarted bool
-		// expectedReason is the reason of fastupgrade_not_started. With no
-		// reason, a case with no timer must emit no event.
-		expectedReason string
 	}{
 		{
 			name: "should not start the timer - pending plan",
@@ -318,17 +215,6 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 			before: func(f *fixture, _ uint64) {
 				f.setProposers(f.vals[0])
 			},
-		},
-		{
-			name:           "should not start the timer - gov params incompatible",
-			before:         incompatibleGov,
-			expectedReason: "incompatible_with_gov",
-		},
-		{
-			// The gate fails first, and that is silent.
-			name:   "should not start the timer - gov params incompatible below the gate",
-			voters: 4,
-			before: incompatibleGov,
 		},
 		{
 			name:            "should start the timer - plan height is the final check",
@@ -376,7 +262,7 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 			}
 			f.endBlock()
 
-			f.requireStartOutcome(id, tc.expectedStarted, tc.expectedReason)
+			f.requireStartOutcome(id, tc.expectedStarted)
 			require.Equal(t, tc.voters, f.storedVotes(id))
 		})
 	}
@@ -431,11 +317,10 @@ func TestKeeper_EndBlock_EarlyCloseExecutesInSameBlock(t *testing.T) {
 	require.Equal(t, upgradetypes.Plan{Name: minorVersion, Height: H, Info: "info-" + minorVersion}, plan)
 }
 
-// A No vote during the timelock does not stop the early close while Yes
-// power still meets the threshold.
-func TestKeeper_EndBlock_NoVoteAtThresholdStillClosesEarly(t *testing.T) {
+// A No vote during the timelock does not stop the early close while gov's
+// tally still passes.
+func TestKeeper_EndBlock_NoVoteWhileTallyPassesStillClosesEarly(t *testing.T) {
 	f := newFixture(t)
-	f.setParams(true, 150, "0.8")
 	id := f.proposeMinor()
 	timer := f.startTimer(id)
 
@@ -451,37 +336,29 @@ func TestKeeper_EndBlock_NoVoteAtThresholdStillClosesEarly(t *testing.T) {
 	require.Equal(t, timer.UpgradeHeight, f.planHeight(p))
 }
 
-// Gov changes the params while a timer runs. A new timelock must not move
-// the H of that timer, and a new threshold must apply at its final check.
-func TestKeeper_EndBlock_TimelockAndThresholdUpdatesDuringTimer(t *testing.T) {
-	// 4 of 5 Yes is exactly the threshold 0.8, so a timer starts.
+// Gov changes timelock_blocks while a timer runs. The new timelock must not
+// move the H of that timer.
+func TestKeeper_EndBlock_TimelockUpdateDuringTimer(t *testing.T) {
 	f := newFixture(t)
-	f.setParams(true, 150, "0.8")
 	id := f.proposeMinor()
-	f.votes(id, 4, yes())
-	f.endBlock()
-	timer, ok := f.timer()
-	require.True(t, ok)
+	timer := f.startTimer(id)
 
-	// The next block has a timelock of 10 and a threshold of 0.85. The timer
-	// keeps its H.
+	// The next block has a timelock of 10. The timer keeps its H.
 	f.nextBlock()
-	f.setParams(true, 10, "0.85")
+	f.setParams(true, 10)
 	f.endBlock()
 	unchanged, ok := f.timer()
 	require.True(t, ok)
 	require.Equal(t, timer, unchanged)
 
-	// The final check uses the new threshold: 0.8 is below 0.85, so the
-	// timer is dropped and stock gov continues.
+	// The final check runs at the original H-1 and closes the vote.
 	f.advanceTo(timer.UpgradeHeight - 1)
 	f.fullEndBlock()
-	f.requireSingleEvent(types.EventTypeDropped, map[string]string{
+	f.requireSingleEvent(types.EventTypeEarlyClose, map[string]string{
 		types.AttributeKeyProposalID:    firstProposalID,
 		types.AttributeKeyUpgradeHeight: upgradeHeightAttr,
-		types.AttributeKeyReason:        "gate_below_threshold",
 	})
-	require.Equal(t, govv1.StatusVotingPeriod, f.proposal(id).Status)
+	require.Equal(t, govv1.StatusPassed, f.proposal(id).Status)
 }
 
 // Something changes during the timelock, so the final check at H-1 must drop
@@ -497,26 +374,20 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 		atFinal func(f *fixture, id uint64)
 	}{
 		{
-			name:           "should drop the timer - vote change is the veto",
-			expectedReason: "gate_below_threshold",
+			name:           "should drop the timer - vote changes reject gov tally",
+			expectedReason: "gov_tally_rejected",
 			during: func(f *fixture, id uint64) {
 				f.vote(id, f.vals[0], no())
+				f.vote(id, f.vals[1], no())
+				f.vote(id, f.vals[2], no())
 			},
 		},
 		{
-			name:           "should drop the timer - gov params changed",
-			expectedReason: "incompatible_with_gov",
-			during: func(f *fixture, _ uint64) {
-				f.setGovParams(func(p *govv1.Params) { p.ExpeditedThreshold = incompatibleGovThreshold })
-			},
-		},
-		{
-			// The gate fails first, so the event has its reason.
-			name:           "should drop the timer - gate fails and gov params changed",
-			expectedReason: "gate_below_threshold",
+			name:           "should drop the timer - gov threshold raised above yes share",
+			expectedReason: "gov_tally_rejected",
 			during: func(f *fixture, id uint64) {
 				f.vote(id, f.vals[0], no())
-				f.setGovParams(func(p *govv1.Params) { p.ExpeditedThreshold = incompatibleGovThreshold })
+				f.setGovParams(func(p *govv1.Params) { p.Threshold = "0.9" })
 			},
 		},
 		{
@@ -538,16 +409,6 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 			expectedReason: "plan_pending",
 			during: func(f *fixture, _ uint64) {
 				require.NoError(f.t, f.app.UpgradeKeeper.ScheduleUpgrade(f.ctx, upgradetypes.Plan{Name: "other", Height: 5000}))
-			},
-		},
-		{
-			// Yes is 5 of 6 stakes, 0.833: gov would pass it, and it is
-			// below our 0.85.
-			name:           "should drop the timer - delegator lowers gov yes count",
-			expectedReason: "tally_below_threshold",
-			during: func(f *fixture, id uint64) {
-				f.delegate(f.other, f.vals[0], tokens)
-				f.vote(id, f.other, no())
 			},
 		},
 		{
@@ -648,7 +509,7 @@ func TestKeeper_EndBlock_TimerDropped(t *testing.T) {
 			name:           "should drop the timer - module disabled",
 			expectedReason: "disabled",
 			during: func(f *fixture, _ uint64, _ types.Timer) {
-				f.setParams(false, 150, "0.85")
+				f.setParams(false, 150)
 			},
 		},
 		{
@@ -781,7 +642,7 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 		{
 			name: "should not start the timer - module disabled",
 			setup: func(f *fixture) {
-				f.setParams(false, 150, "0.85")
+				f.setParams(false, 150)
 			},
 		},
 		{
@@ -892,7 +753,7 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 			f.votes(id, numValidators, yes())
 			f.endBlock()
 
-			f.requireStartOutcome(id, tc.expectedStarted, "")
+			f.requireStartOutcome(id, tc.expectedStarted)
 		})
 	}
 }
@@ -905,7 +766,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 		f.votes(id, numValidators, yes())
 
 		f.endBlock()
-		f.requireStartOutcome(id, false, "")
+		f.requireStartOutcome(id, false)
 
 		// Advance to height 150 with no new votes: the timer starts there.
 		f.advanceTo(150)
@@ -929,7 +790,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 		id := f.proposeMinor()
 		f.votes(id, numValidators, yes())
 		f.endBlock()
-		f.requireStartOutcome(id, false, "")
+		f.requireStartOutcome(id, false)
 
 		f.nextBlock() // 105 % 7 == 0
 		f.endBlock()
@@ -961,7 +822,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 		f.votes(id, numValidators, yes())
 
 		f.endBlock()
-		f.requireStartOutcome(id, false, "")
+		f.requireStartOutcome(id, false)
 
 		// Clearing the pending plan allows the next poll block to start the
 		// timer without a validator re-voting.
@@ -1037,7 +898,7 @@ func TestKeeper_EndBlock_ExpeditedConvertedToRegularDuringTimer(t *testing.T) {
 	f.nextBlock()
 	f.votes(id, numValidators, yes())
 	f.endBlock()
-	f.requireStartOutcome(id, false, "")
+	f.requireStartOutcome(id, false)
 
 	// On the next poll block a new timer starts, and its H counts from there.
 	f.advanceTo(150)

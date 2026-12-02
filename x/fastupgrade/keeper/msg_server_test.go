@@ -15,10 +15,7 @@ func TestMsgServer_UpdateParams(t *testing.T) {
 	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName).String()
 	otherAddr := authtypes.NewModuleAddress("other").String()
 
-	valid := types.Params{Enabled: true, TimelockBlocks: 2, Threshold: "1", PostponeBlocks: 1, PollIntervalBlocks: 1}
-	incompatible := types.Params{Enabled: true, TimelockBlocks: 150, Threshold: "0.6", PostponeBlocks: 10, PollIntervalBlocks: 50}
-	incompatibleDisabled := incompatible
-	incompatibleDisabled.Enabled = false
+	valid := types.Params{Enabled: true, TimelockBlocks: 2, PostponeBlocks: 1, PollIntervalBlocks: 1}
 
 	tt := []struct {
 		name        string
@@ -35,21 +32,8 @@ func TestMsgServer_UpdateParams(t *testing.T) {
 		{
 			name:        "should fail - invalid params",
 			authority:   govAddr,
-			params:      types.Params{TimelockBlocks: 1, Threshold: "0.85"},
+			params:      types.Params{TimelockBlocks: 1},
 			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:        "should fail - enabled with a threshold incompatible with gov",
-			authority:   govAddr,
-			params:      incompatible,
-			expectedErr: types.ErrIncompatibleWithGov,
-		},
-		{
-			// Gov can always disable the module, also with an incompatible
-			// threshold.
-			name:      "should pass - disabled with a threshold incompatible with gov",
-			authority: govAddr,
-			params:    incompatibleDisabled,
 		},
 		{
 			name:      "should pass - valid params",

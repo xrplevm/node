@@ -16,10 +16,9 @@ import (
 type Keeper struct {
 	authority string
 	// gov is the concrete keeper, not an interface in expected_keepers.go: the
-	// module uses gov's collections (Votes, Proposals, ActiveProposalsQueue,
-	// Params), and those are fields, which an interface cannot expose.
+	// module uses gov's collections (Proposals, ActiveProposalsQueue), and
+	// those are fields, which an interface cannot expose.
 	gov     *govkeeper.Keeper
-	staking types.StakingKeeper
 	upgrade types.UpgradeKeeper
 
 	Params collections.Item[types.Params]
@@ -33,7 +32,6 @@ func NewKeeper(
 	storeService store.KVStoreService,
 	authority string,
 	gov *govkeeper.Keeper,
-	staking types.StakingKeeper,
 	upgrade types.UpgradeKeeper,
 ) Keeper {
 	if _, err := sdk.AccAddressFromBech32(authority); err != nil {
@@ -44,7 +42,6 @@ func NewKeeper(
 	k := Keeper{
 		authority: authority,
 		gov:       gov,
-		staking:   staking,
 		upgrade:   upgrade,
 		Params:    collections.NewItem(sb, types.ParamsKey, "params", codec.CollValue[types.Params](cdc)),
 		Timer:     collections.NewItem(sb, types.TimerKey, "timer", codec.CollValue[types.Timer](cdc)),
@@ -59,21 +56,11 @@ func (k Keeper) Logger(ctx sdk.Context) log.Logger {
 	return ctx.Logger().With("module", "x/"+types.ModuleName)
 }
 
-// SetParams validates params and stores them. Enabled params must also be
-// compatible with gov's current params, so gov can always disable the module.
-// MsgUpdateParams and upgrade handlers use it.
+// SetParams validates params and stores them. MsgUpdateParams and upgrade
+// handlers use it.
 func (k Keeper) SetParams(ctx sdk.Context, params types.Params) error {
 	if err := params.Validate(); err != nil {
 		return err
-	}
-	if params.Enabled {
-		threshold, err := params.ThresholdDec()
-		if err != nil {
-			return err
-		}
-		if err := k.checkGovCompatibility(ctx, threshold); err != nil {
-			return err
-		}
 	}
 	return k.Params.Set(ctx, params)
 }

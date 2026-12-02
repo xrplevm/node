@@ -232,7 +232,6 @@ func (s *TestSuite) TestFastUpgrade_ProposerNotInListUsesStockGov() {
 	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
 	res := s.advanceToNextPollBlock()
 	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeStarted))
-	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeNotStarted))
 	_, ok := s.committedTimer()
 	require.False(s.T(), ok)
 	require.Equal(s.T(), govv1.StatusVotingPeriod, s.committedProposal(id).Status)
@@ -245,9 +244,10 @@ func (s *TestSuite) TestFastUpgrade_ProposerNotInListUsesStockGov() {
 	require.Equal(s.T(), upgradetypes.Plan{Name: fastUpgradeMinorName, Height: fastUpgradePlanHeight, Info: fastUpgradePlanInfo}, plan)
 }
 
-// TestFastUpgrade_VoteChangeFallsBackToStockGov checks the veto in committed
-// blocks: a validator switches to No during the timelock, the timer drops at
-// H-1, and gov later tallies every vote at the original deadline and height.
+// TestFastUpgrade_VoteChangeFallsBackToStockGov checks vote changes in
+// committed blocks: validators switch to No during the timelock so gov's tally
+// no longer passes, the timer drops at H-1, and gov later tallies every vote
+// at the original deadline.
 func (s *TestSuite) TestFastUpgrade_VoteChangeFallsBackToStockGov() {
 	s.enableFastUpgrade()
 	id := s.proposeMinorUpgrade()
@@ -258,12 +258,13 @@ func (s *TestSuite) TestFastUpgrade_VoteChangeFallsBackToStockGov() {
 	timer, ok := s.committedTimer()
 	require.True(s.T(), ok)
 
-	s.voteInOneBlock(id, govv1.OptionNo, numValidators-1)
+	// 3 of 5 validators switch to No, so gov's tally fails (2/5 <= 0.5).
+	s.voteInOneBlock(id, govv1.OptionNo, 2, 3, 4)
 
 	res := s.advanceToHeight(timer.UpgradeHeight - 1)
 	dropped := blockEvents(res, fastupgradetypes.EventTypeDropped)
 	require.Len(s.T(), dropped, 1)
-	require.Equal(s.T(), string(fastupgradetypes.ReasonGateBelowThreshold), dropped[0][fastupgradetypes.AttributeKeyReason])
+	require.Equal(s.T(), string(fastupgradetypes.ReasonGovTallyRejected), dropped[0][fastupgradetypes.AttributeKeyReason])
 	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeEarlyClose))
 	_, ok = s.committedTimer()
 	require.False(s.T(), ok)
@@ -279,15 +280,13 @@ func (s *TestSuite) TestFastUpgrade_VoteChangeFallsBackToStockGov() {
 	require.NoError(s.T(), s.Network().NextBlockAfter(votingPeriod))
 
 	p = s.committedProposal(id)
-	require.Equal(s.T(), govv1.StatusPassed, p.Status)
+	require.Equal(s.T(), govv1.StatusRejected, p.Status)
 	power := sdktypes.TokensFromConsensusPower(1, sdktypes.DefaultPowerReduction)
-	require.Equal(s.T(), power.MulRaw(numValidators-1).String(), p.FinalTallyResult.YesCount)
-	require.Equal(s.T(), power.String(), p.FinalTallyResult.NoCount)
+	require.Equal(s.T(), power.MulRaw(2).String(), p.FinalTallyResult.YesCount)
+	require.Equal(s.T(), power.MulRaw(3).String(), p.FinalTallyResult.NoCount)
 
-	plan, err := s.Network().UpgradeKeeper().GetUpgradePlan(s.Network().GetContext())
-	require.NoError(s.T(), err)
-	require.Equal(s.T(), fastUpgradePlanHeight, plan.Height)
-	require.Equal(s.T(), fastUpgradeMinorName, plan.Name)
+	_, err = s.Network().UpgradeKeeper().GetUpgradePlan(s.Network().GetContext())
+	require.ErrorIs(s.T(), err, upgradetypes.ErrNoUpgradePlanFound)
 }
 
 // TestFastUpgrade_RemovalAtFinalCheckPostponesTimer checks the postponement

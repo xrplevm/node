@@ -33,88 +33,62 @@ func (m *mockEvmKeeper) SetParams(_ sdk.Context, params evmtypes.Params) error {
 
 var _ FastUpgradeKeeper = (*mockFastUpgradeKeeper)(nil)
 
-// mockFastUpgradeKeeper stores the params like the real keeper. With
-// incompatibleGov it refuses enabled params and stores nothing, as the real
-// keeper does when gov's params do not fit the threshold.
 type mockFastUpgradeKeeper struct {
-	incompatibleGov bool
-	params          fastupgradetypes.Params
+	params fastupgradetypes.Params
 }
 
 func (m *mockFastUpgradeKeeper) SetParams(_ sdk.Context, params fastupgradetypes.Params) error {
-	if m.incompatibleGov && params.Enabled {
-		return fastupgradetypes.ErrIncompatibleWithGov
-	}
 	m.params = params
 	return nil
 }
 
 func TestCreateUpgradeHandler(t *testing.T) {
-	tt := []struct {
-		name            string
-		incompatibleGov bool
-		expectedEnabled bool
-	}{
-		{
-			name:            "should enable fastupgrade - compatible gov params",
-			expectedEnabled: true,
-		},
-		{
-			name:            "should keep fastupgrade disabled with the proposer - incompatible gov params",
-			incompatibleGov: true,
-		},
+	keys := storetypes.NewKVStoreKeys(RetiredStoreKeys...)
+	ctx := sdktestutil.DefaultContextWithKeys(keys, nil, nil).WithLogger(log.NewNopLogger())
+	for _, key := range keys {
+		ctx.KVStore(key).Set([]byte("a"), []byte{1})
+		ctx.KVStore(key).Set([]byte("b"), []byte{2})
 	}
+	configurator := module.NewConfigurator(
+		codec.NewProtoCodec(codectypes.NewInterfaceRegistry()),
+		grpc.NewServer(),
+		grpc.NewServer(),
+	)
+	keeper := &mockEvmKeeper{params: evmtypes.Params{
+		ActiveStaticPrecompiles: []string{
+			evmtypes.Bech32PrecompileAddress,
+			evmtypes.GovPrecompileAddress,
+			evmtypes.BankPrecompileAddress,
+		},
+	}}
+	fastUpgradeKeeper := &mockFastUpgradeKeeper{}
 
-	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			keys := storetypes.NewKVStoreKeys(RetiredStoreKeys...)
-			ctx := sdktestutil.DefaultContextWithKeys(keys, nil, nil).WithLogger(log.NewNopLogger())
-			for _, key := range keys {
-				ctx.KVStore(key).Set([]byte("a"), []byte{1})
-				ctx.KVStore(key).Set([]byte("b"), []byte{2})
-			}
-			configurator := module.NewConfigurator(
-				codec.NewProtoCodec(codectypes.NewInterfaceRegistry()),
-				grpc.NewServer(),
-				grpc.NewServer(),
-			)
-			keeper := &mockEvmKeeper{params: evmtypes.Params{
-				ActiveStaticPrecompiles: []string{
-					evmtypes.Bech32PrecompileAddress,
-					evmtypes.GovPrecompileAddress,
-					evmtypes.BankPrecompileAddress,
-				},
-			}}
-			fastUpgradeKeeper := &mockFastUpgradeKeeper{incompatibleGov: tc.incompatibleGov}
+	_, err := CreateUpgradeHandler(module.NewManager(), configurator, keeper, keys, fastUpgradeKeeper)(
+		ctx,
+		upgradetypes.Plan{Name: UpgradeName},
+		module.VersionMap{},
+	)
 
-			_, err := CreateUpgradeHandler(module.NewManager(), configurator, keeper, keys, fastUpgradeKeeper)(
-				ctx,
-				upgradetypes.Plan{Name: UpgradeName},
-				module.VersionMap{},
-			)
-
-			require.NoError(t, err)
-			require.Equal(t,
-				[]string{evmtypes.Bech32PrecompileAddress, evmtypes.BankPrecompileAddress},
-				keeper.params.ActiveStaticPrecompiles,
-			)
-			require.Equal(t,
-				fastupgradetypes.Params{
-					Enabled: tc.expectedEnabled, TimelockBlocks: 150, Threshold: "0.850000000000000000", PostponeBlocks: 10,
-					Proposers: []string{FastUpgradeProposer}, PollIntervalBlocks: 50,
-				},
-				fastUpgradeKeeper.params,
-			)
-			// The real SetParams rejects an invalid address, and the upgrade then
-			// fails. The mock does not validate, so the constant is checked here.
-			prefix, _, err := bech32.DecodeAndConvert(FastUpgradeProposer)
-			require.NoError(t, err)
-			require.Equal(t, "ethm", prefix)
-			for name, key := range keys {
-				itr := ctx.KVStore(key).Iterator(nil, nil)
-				require.False(t, itr.Valid(), "store %s is not empty", name)
-				require.NoError(t, itr.Close())
-			}
-		})
+	require.NoError(t, err)
+	require.Equal(t,
+		[]string{evmtypes.Bech32PrecompileAddress, evmtypes.BankPrecompileAddress},
+		keeper.params.ActiveStaticPrecompiles,
+	)
+	require.Equal(t,
+		fastupgradetypes.Params{
+			Enabled: true, TimelockBlocks: 150, PostponeBlocks: 10,
+			Proposers: []string{FastUpgradeProposer}, PollIntervalBlocks: 50,
+		},
+		fastUpgradeKeeper.params,
+	)
+	// The real SetParams rejects an invalid address, and the upgrade then
+	// fails. The mock does not validate, so the constant is checked here.
+	prefix, _, err := bech32.DecodeAndConvert(FastUpgradeProposer)
+	require.NoError(t, err)
+	require.Equal(t, "ethm", prefix)
+	for name, key := range keys {
+		itr := ctx.KVStore(key).Iterator(nil, nil)
+		require.False(t, itr.Valid(), "store %s is not empty", name)
+		require.NoError(t, itr.Close())
 	}
 }

@@ -101,8 +101,8 @@ func (am AppModule) ExportGenesis(ctx sdk.Context, cdc codec.JSONCodec) json.Raw
 }
 
 // EndBlock must run before gov's EndBlocker, so gov executes an early-closed
-// proposal in the same block, and before staking's, so the gate and gov's
-// tally see the same validators.
+// proposal in the same block, and before staking's, so the module's tally check
+// and gov's tally see the same validators.
 func (am AppModule) EndBlock(ctx context.Context) error {
 	return am.keeper.EndBlock(ctx)
 }

@@ -2,7 +2,6 @@ package types
 
 const (
 	EventTypeStarted    = "fastupgrade_started"
-	EventTypeNotStarted = "fastupgrade_not_started"
 	EventTypeDropped    = "fastupgrade_dropped"
 	EventTypePostponed  = "fastupgrade_postponed"
 	EventTypeEarlyClose = "fastupgrade_early_close"

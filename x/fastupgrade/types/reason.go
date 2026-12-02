@@ -10,17 +10,11 @@ const (
 	// carries it.
 	ReasonOK Reason = "ok"
 
-	// Results of the support check: the validator gate, the gov
-	// compatibility check, and gov's tally.
-	ReasonIncompatibleWithGov Reason = "incompatible_with_gov"
-	ReasonGateBelowThreshold  Reason = "gate_below_threshold"
-	ReasonGovTallyRejected    Reason = "gov_tally_rejected"
-	ReasonTallyBelowThreshold Reason = "tally_below_threshold"
-
-	// Results of the checks that run before the support check.
-	ReasonNaturalDeadline Reason = "natural_deadline"
-	ReasonNotEligible     Reason = "not_eligible"
-	ReasonPlanPending     Reason = "plan_pending"
+	// Results of the checks shared by timer start and H-1.
+	ReasonNaturalDeadline  Reason = "natural_deadline"
+	ReasonNotEligible      Reason = "not_eligible"
+	ReasonPlanPending      Reason = "plan_pending"
+	ReasonGovTallyRejected Reason = "gov_tally_rejected"
 
 	// Reasons that only a running timer can have.
 	ReasonDisabled     Reason = "disabled"

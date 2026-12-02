@@ -2,7 +2,6 @@ package v12
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	storetypes "cosmossdk.io/store/types"
@@ -44,26 +43,14 @@ func CreateUpgradeHandler(
 
 		// RunMigrations initialized x/fastupgrade with its disabled defaults.
 		// Enable it for the proposals of FastUpgradeProposer, with the same
-		// validation as MsgUpdateParams. With an incompatible gov
-		// configuration the module stays disabled but keeps the proposers
-		// list, and gov can enable it later with MsgUpdateParams.
+		// validation as MsgUpdateParams.
 		params := fastupgradetypes.DefaultParams()
 		params.Enabled = true
 		params.Proposers = []string{FastUpgradeProposer}
-		err = fastUpgradeKeeper.SetParams(ctx, params)
-		switch {
-		case errors.Is(err, fastupgradetypes.ErrIncompatibleWithGov):
-			logger.Error("x/fastupgrade stays disabled", "error", err)
-			// SetParams stored nothing. Disabled params skip the gov check.
-			params.Enabled = false
-			if err := fastUpgradeKeeper.SetParams(ctx, params); err != nil {
-				return nil, err
-			}
-		case err != nil:
+		if err := fastUpgradeKeeper.SetParams(ctx, params); err != nil {
 			return nil, err
-		default:
-			logger.Info("Enabled x/fastupgrade", "timelock_blocks", params.TimelockBlocks, "threshold", params.Threshold, "poll_interval_blocks", params.PollIntervalBlocks, "proposers", params.Proposers)
 		}
+		logger.Info("Enabled x/fastupgrade", "timelock_blocks", params.TimelockBlocks, "poll_interval_blocks", params.PollIntervalBlocks, "proposers", params.Proposers)
 
 		return vm, nil
 	}
