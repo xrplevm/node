@@ -12,7 +12,7 @@ A proposal is eligible when all of these hold:
 - It has exactly one message, a `MsgSoftwareUpgrade`.
 - The plan is valid for x/upgrade: a positive height that is not below the current height, no `time`, and no `upgraded_client_state`.
 - The plan name is strict `vMAJOR.MINOR.PATCH`: digits only, no leading zeros, no suffix. When `allow_prereleases` is true (off by default, intended for devnet and testnet), a `-<prerelease>` tag is also accepted, such as `-rc.1` or `-beta.1`: dot-separated identifiers of letters, digits, and hyphens, where a numeric identifier has no leading zero.
-- The plan has the same major version as the last completed upgrade and comes after it in release order: a higher minor or patch version, or the same `MAJOR.MINOR.PATCH` with a later prerelease state. A prerelease comes before its final release, and tags compare as in semver (`rc.2` before `rc.10`, `alpha` before `beta`), so `rc.1 -> rc.2 -> final` works and going back to an earlier `rc` does not. Patches replace the binary and normally have no upgrade name, but a plan name that has a higher patch counts as later. The last completed upgrade is the one x/upgrade completed at the greatest height, not the highest version. Its name is read whatever `allow_prereleases` says, because it is chain history: with the flag off, a plan for the next minor or the final release still works after a prerelease.
+- The plan has the same major version as the last completed upgrade and comes after it in release order. Compare the minor version first. Compare the patch version only when the minor versions match. If both match, a prerelease comes before its final release, and tags compare as in semver (`rc.2` before `rc.10`, `alpha` before `beta`). Patches normally replace the binary without an upgrade plan. The last completed upgrade is the one x/upgrade completed at the greatest height, not the highest version. Its name is read even if `allow_prereleases` is false, so a final release can follow its prerelease with the flag off.
 - The plan name is not an upgrade that already ran.
 
 Anything else, including a plan of another major version or one that is not after the last completed upgrade, uses stock governance.
@@ -52,12 +52,12 @@ Only gov can change params, through a `MsgUpdateParams` proposal. The module has
 }
 ```
 
-All params must be supplied. With a `proposers` list that is omitted or empty, no proposal can use the fast path:
+`MsgUpdateParams` replaces the current params. It does not keep values from the previous params for fields you omit. If you omit `proposers` or supply an empty list, no proposal can use the fast path.
 
 - `timelock_blocks` must be in [2, 100000].
 - `postpone_blocks` must be in [1, 100000].
 - `poll_interval_blocks` must be in [1, 100000].
-- `allow_prereleases` defaults to false. When true, plan names may carry a `-<prerelease>` tag (intended for devnet and testnet, where operators set it to `true`). It does not affect how the last completed upgrade is read.
+- `allow_prereleases` defaults to `false`. To keep prerelease support enabled, set it to `true` in each update. If you omit it, the update sets it to `false`. A running timer for a prerelease then drops at H-1 with `not_eligible`. This setting does not affect how the last completed upgrade is read.
 - `proposers` must hold at most 16 account addresses (`ethm1...`) in lower case, each one time.
 
 A new `proposers` list or `allow_prereleases` value applies at the next check: a running timer that no longer qualifies is dropped at H-1 with `not_eligible`. A new timelock affects only timers started later. A new `postpone_blocks` applies at the next postponement. A new `poll_interval_blocks` applies from the next block when no timer is running. To turn the module off, set `enabled` to false; a running timer is dropped at the next block.
@@ -78,7 +78,7 @@ Reasons:
 | Reason | Meaning |
 | --- | --- |
 | `gov_tally_rejected` | Gov's tally no longer passes at H-1. |
-| `natural_deadline` | The proposal's own deadline arrived before the vote closed early. The timer is dropped in the block of the deadline, and stock gov decides with the original height. If gov converts an expedited proposal to a regular one there, it deletes all votes: a new Yes vote starts a new timer. |
+| `natural_deadline` | The proposal's own deadline arrived before the vote closed early. The timer is dropped in the block of the deadline, and stock gov decides with the original height. If gov converts an expedited proposal to a regular one there, it deletes all votes: after new votes, a new timer can start at the next poll block in which gov's tally passes. |
 | `not_eligible` | The proposal is no longer eligible: another upgrade completed during the timelock, the chain passed the plan's original height, or gov removed the proposer from `proposers`. |
 | `plan_pending` | Another upgrade plan is scheduled. |
 | `disabled` | The module was disabled. |

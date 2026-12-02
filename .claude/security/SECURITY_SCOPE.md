@@ -16,7 +16,7 @@ This is a **Cosmos SDK-based blockchain node** that runs an EVM-compatible sidec
 |---|---|---|
 | Ante handlers | `app/ante/` | Transaction validation gate — bypasses here affect all txs |
 | POA module | `x/poa/` | Authority checks for validator management |
-| Fast upgrade module | `x/fastupgrade/` | Gov vote hook and EndBlocker that close gov votes early and rewrite upgrade plan heights; a bug can schedule or block a chain upgrade |
+| Fast upgrade module | `x/fastupgrade/` | EndBlocker that polls active proposals, closes gov votes early, and rewrites upgrade plan heights; a bug can schedule or block a chain upgrade |
 | App wiring | `app/app.go` | Module registration, keeper initialization, upgrade handlers |
 | Upgrade handlers | `app/upgrades/` | State migrations run during chain upgrades — bugs here can corrupt state, brick the chain, or open exploit windows post-upgrade |
 | CLI entry point | `cmd/exrpd/` | Node configuration, default values, TLS setup |

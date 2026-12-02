@@ -811,16 +811,18 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 			noBaseVersion: true,
 		},
 		{
+			// v1.1.0-rc.2 ran before v1.1.0-rc.1, so the base version is
+			// v1.1.0-rc.1 and only the done height rejects v1.1.0-rc.2.
 			name: "should not start the timer - allow_prereleases still rejects already completed rc",
 			setup: func(f *fixture) {
-				f.completeUpgrades(baseVersion, "v1.1.0-rc.1")
+				f.completeUpgrades(baseVersion, "v1.1.0-rc.2", "v1.1.0-rc.1")
 				params, err := f.k.Params.Get(f.ctx)
 				require.NoError(f.t, err)
 				params.AllowPrereleases = true
 				require.NoError(f.t, f.k.SetParams(f.ctx, params))
 			},
 			propose: func(f *fixture) uint64 {
-				return f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+				return f.propose(f.upgradeMsg("v1.1.0-rc.2"))
 			},
 			noBaseVersion: true,
 		},
