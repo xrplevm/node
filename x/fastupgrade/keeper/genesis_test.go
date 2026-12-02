@@ -11,7 +11,7 @@ import (
 // The export has only the params, also while a timer is running.
 func TestKeeper_ExportGenesis(t *testing.T) {
 	f := newFixture(t)
-	f.startTimer(f.proposeMinor())
+	f.startTimer(f.proposeUpgrade())
 
 	gs, err := f.k.ExportGenesis(f.ctx)
 	require.NoError(t, err)

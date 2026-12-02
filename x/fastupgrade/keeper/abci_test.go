@@ -26,7 +26,7 @@ import (
 // votes it counts, so gov must still have every vote and the same tally after.
 func TestKeeper_EndBlock_TimerStartKeepsVotesAndTally(t *testing.T) {
 	f := newFixture(t)
-	id := f.proposeMinor()
+	id := f.proposeUpgrade()
 	f.votes(id, numValidators, yes())
 
 	cacheCtx, _ := f.ctx.CacheContext()
@@ -40,8 +40,8 @@ func TestKeeper_EndBlock_TimerStartKeepsVotesAndTally(t *testing.T) {
 	require.Equal(t, types.Timer{ProposalId: id, UpgradeHeight: upgradeHeight}, timer)
 	f.requireSingleEvent(types.EventTypeStarted, map[string]string{
 		types.AttributeKeyProposalID:    firstProposalID,
-		types.AttributeKeyPlanName:      minorVersion,
-		types.AttributeKeyPlanInfo:      "info-" + minorVersion,
+		types.AttributeKeyPlanName:      targetVersion,
+		types.AttributeKeyPlanInfo:      "info-" + targetVersion,
 		types.AttributeKeyUpgradeHeight: upgradeHeightAttr,
 	})
 
@@ -105,7 +105,7 @@ func TestKeeper_EndBlock_GovTally(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.proposeMinor()
+			id := f.proposeUpgrade()
 
 			tc.votes(f, id)
 			f.endBlock()
@@ -122,7 +122,7 @@ func TestKeeper_EndBlock_GovTally(t *testing.T) {
 func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 	t.Run("should start the timer for the newest - both are ready", func(t *testing.T) {
 		f := newFixture(t)
-		older := f.proposeMinor()
+		older := f.proposeUpgrade()
 		newer := f.propose(f.upgradeMsg("v1.2.0"))
 		f.votes(older, numValidators, yes())
 		f.votes(newer, numValidators, yes())
@@ -137,7 +137,7 @@ func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 	// regular one. Sorting by proposal ID descending still picks the newer one.
 	t.Run("should start the timer for the newest - newer expedited beats older regular", func(t *testing.T) {
 		f := newFixture(t)
-		older := f.proposeMinor()
+		older := f.proposeUpgrade()
 		p, err := f.app.GovKeeper.SubmitProposal(f.ctx, []sdk.Msg{f.upgradeMsg("v1.2.0")}, "", "title", "summary", f.other, true)
 		require.NoError(t, err)
 		require.NoError(t, f.app.GovKeeper.ActivateVotingPeriod(f.ctx, p))
@@ -155,7 +155,7 @@ func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 
 	t.Run("should start the timer for the older - the newest fails gov tally", func(t *testing.T) {
 		f := newFixture(t)
-		older := f.proposeMinor()
+		older := f.proposeUpgrade()
 		newer := f.propose(f.upgradeMsg("v1.2.0"))
 		f.votes(older, numValidators, yes())
 		f.votes(newer, 1, yes())
@@ -169,7 +169,7 @@ func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 	// The newest proposal could only drop at H-1, so the older one starts.
 	t.Run("should start the timer for the older - the newest has a plan height below the final check", func(t *testing.T) {
 		f := newFixture(t)
-		older := f.proposeMinor()
+		older := f.proposeUpgrade()
 		msg := f.upgradeMsg("v1.2.0")
 		msg.Plan.Height = upgradeHeight - 2
 		newer := f.propose(msg)
@@ -247,7 +247,7 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			msg := f.upgradeMsg(minorVersion)
+			msg := f.upgradeMsg(targetVersion)
 			if tc.planHeight != 0 {
 				msg.Plan.Height = tc.planHeight
 			}
@@ -274,7 +274,7 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 // schedules the plan at H.
 func TestKeeper_EndBlock_EarlyCloseExecutesInSameBlock(t *testing.T) {
 	f := newFixture(t)
-	id := f.proposeMinor()
+	id := f.proposeUpgrade()
 	original := f.proposal(id)
 	timer := f.startTimer(id)
 	H := timer.UpgradeHeight
@@ -297,7 +297,7 @@ func TestKeeper_EndBlock_EarlyCloseExecutesInSameBlock(t *testing.T) {
 	require.False(t, ok)
 	f.requireSingleEvent(types.EventTypeEarlyClose, map[string]string{
 		types.AttributeKeyProposalID:    firstProposalID,
-		types.AttributeKeyPlanName:      minorVersion,
+		types.AttributeKeyPlanName:      targetVersion,
 		types.AttributeKeyUpgradeHeight: upgradeHeightAttr,
 	})
 
@@ -314,14 +314,14 @@ func TestKeeper_EndBlock_EarlyCloseExecutesInSameBlock(t *testing.T) {
 	// x/upgrade has the plan at H. Only the height changed.
 	plan, err := f.app.UpgradeKeeper.GetUpgradePlan(f.ctx)
 	require.NoError(t, err)
-	require.Equal(t, upgradetypes.Plan{Name: minorVersion, Height: H, Info: "info-" + minorVersion}, plan)
+	require.Equal(t, upgradetypes.Plan{Name: targetVersion, Height: H, Info: "info-" + targetVersion}, plan)
 }
 
 // A No vote during the timelock does not stop the early close while gov's
 // tally still passes.
 func TestKeeper_EndBlock_NoVoteWhileTallyPassesStillClosesEarly(t *testing.T) {
 	f := newFixture(t)
-	id := f.proposeMinor()
+	id := f.proposeUpgrade()
 	timer := f.startTimer(id)
 
 	f.nextBlock()
@@ -340,7 +340,7 @@ func TestKeeper_EndBlock_NoVoteWhileTallyPassesStillClosesEarly(t *testing.T) {
 // move the H of that timer.
 func TestKeeper_EndBlock_TimelockUpdateDuringTimer(t *testing.T) {
 	f := newFixture(t)
-	id := f.proposeMinor()
+	id := f.proposeUpgrade()
 	timer := f.startTimer(id)
 
 	// The next block has a timelock of 10. The timer keeps its H.
@@ -391,7 +391,7 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 			},
 		},
 		{
-			name:           "should drop the timer - another minor completed",
+			name:           "should drop the timer - another upgrade completed",
 			expectedReason: "not_eligible",
 			during: func(f *fixture, _ uint64) {
 				f.applyUpgrade("v1.3.0")
@@ -439,7 +439,7 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.proposeMinor()
+			id := f.proposeUpgrade()
 			timer := f.startTimer(id)
 			original := f.proposal(id)
 
@@ -476,7 +476,7 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 // proposal in the same block with the original plan height.
 func TestKeeper_EndBlock_NaturalDeadlineAtFinalCheckUsesOriginalHeight(t *testing.T) {
 	f := newFixture(t)
-	id := f.proposeMinor()
+	id := f.proposeUpgrade()
 	timer := f.startTimer(id)
 
 	// H-1, and the block time is the deadline of the proposal.
@@ -540,7 +540,7 @@ func TestKeeper_EndBlock_TimerDropped(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.proposeMinor()
+			id := f.proposeUpgrade()
 			timer := f.startTimer(id)
 
 			f.nextBlock()
@@ -606,7 +606,7 @@ func TestKeeper_EndBlock_FailureClearsOnlyTheTimer(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.proposeMinor()
+			id := f.proposeUpgrade()
 			timer := f.startTimer(id)
 			original := f.proposal(id)
 
@@ -632,7 +632,7 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 		name string
 		// setup runs before the proposal. It is optional.
 		setup func(f *fixture)
-		// propose submits the proposal. The default is f.proposeMinor().
+		// propose submits the proposal. The default is f.proposeUpgrade().
 		propose func(f *fixture) uint64
 		// noBaseVersion uses a fixture with the module enabled and no completed
 		// upgrade.
@@ -662,7 +662,7 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 		{
 			name: "should not start the timer - two messages",
 			propose: func(f *fixture) uint64 {
-				return f.propose(f.upgradeMsg(minorVersion), f.upgradeMsg("v1.2.0"))
+				return f.propose(f.upgradeMsg(targetVersion), f.upgradeMsg("v1.2.0"))
 			},
 		},
 		{
@@ -678,10 +678,11 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 			},
 		},
 		{
-			name: "should not start the timer - patch only",
+			name: "should start the timer - patch after the stable base",
 			propose: func(f *fixture) uint64 {
 				return f.propose(f.upgradeMsg("v1.0.1"))
 			},
+			expectedStarted: true,
 		},
 		{
 			name: "should not start the timer - non-strict name",
@@ -691,13 +692,13 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 		},
 		{
 			name:          "should not start the timer - already completed name",
-			setup:         func(f *fixture) { f.completeUpgrades(minorVersion, baseVersion) },
+			setup:         func(f *fixture) { f.completeUpgrades(targetVersion, baseVersion) },
 			noBaseVersion: true,
 		},
 		{
 			// v1.0.0 and then v1.1.0 ran, so the base version is v1.1.0.
-			name:  "should start the timer - minor bump of the last completed upgrade",
-			setup: func(f *fixture) { f.completeUpgrades(baseVersion, minorVersion) },
+			name:  "should start the timer - later release of the last completed upgrade",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, targetVersion) },
 			propose: func(f *fixture) uint64 {
 				return f.propose(f.upgradeMsg("v1.2.0"))
 			},
@@ -705,12 +706,13 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 			expectedStarted: true,
 		},
 		{
-			name:  "should not start the timer - same minor as the last completed upgrade",
-			setup: func(f *fixture) { f.completeUpgrades(baseVersion, minorVersion) },
+			name:  "should start the timer - patch after the last completed upgrade",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, targetVersion) },
 			propose: func(f *fixture) uint64 {
 				return f.propose(f.upgradeMsg("v1.1.5"))
 			},
-			noBaseVersion: true,
+			noBaseVersion:   true,
+			expectedStarted: true,
 		},
 		{
 			name:          "should not start the timer - latest upgrade name is not a version",
@@ -718,7 +720,7 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 			noBaseVersion: true,
 		},
 		{
-			name: "should start the timer - minor bump with patch",
+			name: "should start the timer - later minor with patch",
 			propose: func(f *fixture) uint64 {
 				return f.propose(f.upgradeMsg("v1.3.7"))
 			},
@@ -727,10 +729,138 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 		{
 			name: "should not start the timer - plan fails validation",
 			propose: func(f *fixture) uint64 {
-				msg := f.upgradeMsg(minorVersion)
+				msg := f.upgradeMsg(targetVersion)
 				msg.Plan.Time = f.ctx.BlockTime().Add(time.Hour)
 				return f.propose(msg)
 			},
+		},
+		{
+			name: "should start the timer - allow_prereleases allows rc of a later minor",
+			setup: func(f *fixture) {
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+			},
+			expectedStarted: true,
+		},
+		{
+			name: "should start the timer - allow_prereleases allows rc to next rc on same minor",
+			setup: func(f *fixture) {
+				f.completeUpgrades(baseVersion, "v1.1.0-rc.1")
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.0-rc.2"))
+			},
+			noBaseVersion:   true,
+			expectedStarted: true,
+		},
+		{
+			name: "should start the timer - allow_prereleases allows rc to final on same minor",
+			setup: func(f *fixture) {
+				f.completeUpgrades(baseVersion, "v1.1.0-rc.2")
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg(targetVersion))
+			},
+			noBaseVersion:   true,
+			expectedStarted: true,
+		},
+		{
+			name: "should not start the timer - allow_prereleases still rejects major rc",
+			setup: func(f *fixture) {
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v2.0.0-rc.1"))
+			},
+		},
+		{
+			name: "should start the timer - allow_prereleases allows patch rc after the stable base",
+			setup: func(f *fixture) {
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.0.1-rc.1"))
+			},
+			expectedStarted: true,
+		},
+		{
+			name:  "should not start the timer - lower patch than a prerelease base",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, "v1.1.2-rc.1") },
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.1"))
+			},
+			noBaseVersion: true,
+		},
+		{
+			name: "should not start the timer - allow_prereleases still rejects already completed rc",
+			setup: func(f *fixture) {
+				f.completeUpgrades(baseVersion, "v1.1.0-rc.1")
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+			},
+			noBaseVersion: true,
+		},
+		{
+			name: "should not start the timer - prerelease plan while allow_prereleases is off",
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+			},
+		},
+		{
+			name:  "should start the timer - allow_prereleases off, next minor after a prerelease base",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, "v1.1.0-rc.1") },
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.2.0"))
+			},
+			noBaseVersion:   true,
+			expectedStarted: true,
+		},
+		{
+			name:  "should start the timer - allow_prereleases off, final after a prerelease base",
+			setup: func(f *fixture) { f.completeUpgrades(baseVersion, "v1.1.0-rc.1") },
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg(targetVersion))
+			},
+			noBaseVersion:   true,
+			expectedStarted: true,
+		},
+		{
+			name: "should not start the timer - allow_prereleases rejects an earlier rc than the base",
+			setup: func(f *fixture) {
+				f.completeUpgrades(baseVersion, "v1.1.0-rc.2")
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+			},
+			noBaseVersion: true,
 		},
 	}
 
@@ -746,7 +876,7 @@ func TestKeeper_EndBlock_Eligibility(t *testing.T) {
 				tc.setup(f)
 			}
 			if tc.propose == nil {
-				tc.propose = (*fixture).proposeMinor
+				tc.propose = (*fixture).proposeUpgrade
 			}
 
 			id := tc.propose(f)
@@ -762,7 +892,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 	t.Run("should start only on poll blocks without new votes", func(t *testing.T) {
 		f := newFixture(t)
 		f.nextBlock() // height 101: not a multiple of 50
-		id := f.proposeMinor()
+		id := f.proposeUpgrade()
 		f.votes(id, numValidators, yes())
 
 		f.endBlock()
@@ -787,7 +917,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 		require.NoError(t, f.k.SetParams(f.ctx, params))
 
 		f.advanceTo(104) // 104 % 7 == 6
-		id := f.proposeMinor()
+		id := f.proposeUpgrade()
 		f.votes(id, numValidators, yes())
 		f.endBlock()
 		f.requireStartOutcome(id, false)
@@ -801,7 +931,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 
 	t.Run("should not replace a running timer on a poll block", func(t *testing.T) {
 		f := newFixture(t)
-		first := f.proposeMinor()
+		first := f.proposeUpgrade()
 		timer := f.startTimer(first)
 
 		f.advanceTo(150) // next poll block, still before H-1 (249)
@@ -818,7 +948,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 	t.Run("should start automatically once a pending plan clears", func(t *testing.T) {
 		f := newFixture(t)
 		require.NoError(t, f.app.UpgradeKeeper.ScheduleUpgrade(f.ctx, upgradetypes.Plan{Name: "other", Height: 5000}))
-		id := f.proposeMinor()
+		id := f.proposeUpgrade()
 		f.votes(id, numValidators, yes())
 
 		f.endBlock()
@@ -836,7 +966,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 
 	t.Run("should skip an undecodable active proposal without blocking a valid one", func(t *testing.T) {
 		f := newFixture(t)
-		valid := f.proposeMinor()
+		valid := f.proposeUpgrade()
 		f.votes(valid, numValidators, yes())
 
 		// Insert a higher-ID active proposal whose stored bytes cannot decode.
@@ -865,7 +995,7 @@ func TestKeeper_EndBlock_ExpeditedConvertedToRegularDuringTimer(t *testing.T) {
 	f := newFixture(t)
 
 	// An expedited proposal with all Yes votes: a timer starts.
-	p, err := f.app.GovKeeper.SubmitProposal(f.ctx, []sdk.Msg{f.upgradeMsg(minorVersion)}, "", "title", "summary", f.other, true)
+	p, err := f.app.GovKeeper.SubmitProposal(f.ctx, []sdk.Msg{f.upgradeMsg(targetVersion)}, "", "title", "summary", f.other, true)
 	require.NoError(t, err)
 	require.NoError(t, f.app.GovKeeper.ActivateVotingPeriod(f.ctx, p))
 	id := p.Id
@@ -933,7 +1063,7 @@ func TestKeeper_EndBlock_OtherProposalDueAtFinalCheckPostponesTimer(t *testing.T
 	require.NoError(t, err)
 	params.PostponeBlocks = postponeBlocks
 	require.NoError(t, f.k.SetParams(f.ctx, params))
-	id := f.proposeMinor()
+	id := f.proposeUpgrade()
 	timer := f.startTimer(id)
 	original := f.proposal(id)
 

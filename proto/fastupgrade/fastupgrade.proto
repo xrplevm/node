@@ -25,6 +25,10 @@ message Params {
   // poll_interval_blocks is how often EndBlock scans active proposals when no
   // timer is running: it polls when block_height % poll_interval_blocks == 0.
   uint64 poll_interval_blocks = 5;
+  // allow_prereleases accepts optional -<prerelease> tags (such as
+  // -rc.1 or -beta.1) on plan names so devnet and testnet can fast-track
+  // release candidates. It does not affect the last completed upgrade.
+  bool allow_prereleases = 6;
 }
 
 // Timer is the running timelock of a fast-tracked upgrade proposal.

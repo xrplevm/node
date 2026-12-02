@@ -14,6 +14,7 @@ import (
 func TestDefaultParams(t *testing.T) {
 	defaultParams := types.DefaultParams()
 	require.False(t, defaultParams.Enabled)
+	require.False(t, defaultParams.AllowPrereleases)
 	require.Empty(t, defaultParams.Proposers)
 	require.NoError(t, types.DefaultGenesis().Validate())
 }

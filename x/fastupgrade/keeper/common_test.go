@@ -44,9 +44,9 @@ const (
 
 	// The tests use their own versions, so they do not depend on the upgrade
 	// handler of the node version. baseVersion is the completed upgrade of
-	// newFixture, and minorVersion is its minor bump.
-	baseVersion  = "v1.0.0"
-	minorVersion = "v1.1.0"
+	// newFixture, and targetVersion is the release after it.
+	baseVersion   = "v1.0.0"
+	targetVersion = "v1.1.0"
 )
 
 // upgradeHeightAttr is upgradeHeight as event text.
@@ -189,8 +189,8 @@ func (f *fixture) propose(msgs ...sdk.Msg) uint64 {
 	return p.Id
 }
 
-func (f *fixture) proposeMinor() uint64 {
-	return f.propose(f.upgradeMsg(minorVersion))
+func (f *fixture) proposeUpgrade() uint64 {
+	return f.propose(f.upgradeMsg(targetVersion))
 }
 
 func (f *fixture) votes(id uint64, n int, options govv1.WeightedVoteOptions) {

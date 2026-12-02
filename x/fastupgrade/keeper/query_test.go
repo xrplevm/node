@@ -17,7 +17,7 @@ func TestQueryServer_Timer(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, res.Timer)
 
-	timer := f.startTimer(f.proposeMinor())
+	timer := f.startTimer(f.proposeUpgrade())
 	res, err = q.Timer(f.ctx, &types.QueryTimerRequest{})
 	require.NoError(t, err)
 	require.Equal(t, &timer, res.Timer)

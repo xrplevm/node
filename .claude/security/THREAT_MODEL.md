@@ -16,8 +16,8 @@ This is the only threat model for this repository. Internal AI-assisted audits a
   - `MsgAddValidator` and `MsgRemoveValidator`: the signer must be the module authority (the gov module account). The add flow mints the bond tokens to the validator. The remove flow slashes 100%, unbonds, and burns.
   - `MsgSelfRemoveValidator`: a validator removes itself. The signer is the validator account.
   - `x/poa/ante/poa.go`: blocks `MsgDelegate`, `MsgUndelegate`, `MsgBeginRedelegate`, `MsgCancelUnbondingDelegation` and `MsgCreateValidator` after height 0. Users must not change the validator set or stake through staking messages.
-- `x/fastupgrade/`: our own module. It fast-tracks minor software upgrades (`x/fastupgrade/README.md`).
-  - Its EndBlocker runs before gov's. When no timer is running, it polls active voting proposals every `poll_interval_blocks` blocks (`height % poll_interval_blocks == 0`), newest proposal ID first. When gov's own tally passes on an eligible single-message minor `MsgSoftwareUpgrade`, it starts a timer for height H. While a timer is running, EndBlock checks it every block; at H-1 it rechecks everything, rewrites the plan height to H, and ends the vote, so gov executes the proposal in that block.
+- `x/fastupgrade/`: our own module. It fast-tracks software upgrades (`x/fastupgrade/README.md`).
+  - Its EndBlocker runs before gov's. When no timer is running, it polls active voting proposals every `poll_interval_blocks` blocks (`height % poll_interval_blocks == 0`), newest proposal ID first. When gov's own tally passes on an eligible single-message `MsgSoftwareUpgrade`, it starts a timer for height H. While a timer is running, EndBlock checks it every block; at H-1 it rechecks everything, rewrites the plan height to H, and ends the vote, so gov executes the proposal in that block.
   - `MsgUpdateParams`: the signer must be the module authority (the gov module account).
 - `app/upgrades/`: the state migration for the current chain upgrade (`v12`). The release tags contain the earlier handlers.
 - `cmd/exrpd/`: CLI, node config defaults, and `in-place-testnet`.
@@ -50,7 +50,7 @@ These must always hold. Verify them in every audit.
 5. The state machine is deterministic. No map iteration that writes state, no goroutines, no `time.Now()`, no floats in consensus code.
 6. Upgrade handlers run once, at their height, and change only the state they are meant to change.
 7. The rate limiting middleware stays in the IBC transfer stack. ICA host is removed in v12: the IBC router does not route the `icahost` port on any network.
-8. Apart from a proposer's cancel, only `x/fastupgrade` ends a vote before its deadline, and only for a proposal with exactly one `MsgSoftwareUpgrade` whose plan name is a minor bump of the last completed upgrade, and whose proposer is in the `proposers` param. An empty list allows nobody. It requires gov's own tally passing in the same block. An unprivileged account can delay a fast upgrade but cannot start one.
+8. Apart from a proposer's cancel, only `x/fastupgrade` ends a vote before its deadline, and only for a proposal with exactly one `MsgSoftwareUpgrade` whose proposer is in the `proposers` param, whose plan name is a later release of the same major than the last completed upgrade (a higher minor or patch, or a later prerelease state of the same `MAJOR.MINOR.PATCH`; `-<prerelease>` plan names only when gov sets `allow_prereleases` to true, default false), and whose plan name has not already completed. An empty `proposers` list allows nobody. It requires gov's own tally passing in the same block. An unprivileged account can delay a fast upgrade but cannot start one.
 9. `x/fastupgrade` changes only the plan height and the voting end time of that proposal. Gov executes it and `x/upgrade` schedules the plan. Its EndBlocker never halts the chain: on an error or a panic it discards its changes and drops the timer, and stock gov decides.
 
 ## Assets
@@ -256,7 +256,7 @@ These must always hold. Verify them in every audit.
 **Key files**: `x/fastupgrade/keeper/abci.go`, `x/fastupgrade/keeper/support.go`, `x/fastupgrade/keeper/msg_server.go`, `x/fastupgrade/types/params.go`, `x/fastupgrade/types/version.go`, EndBlocker order in `app/app.go`, enablement in `app/upgrades/v12/`
 
 **What to check**:
-- Eligibility: a proposer in the `proposers` param (an empty list allows nobody), one message, a strict `vMAJOR.MINOR.PATCH` name, the same major and a higher minor than the last completed upgrade, a name that has not run, and a valid plan
+- Eligibility: a proposer in the `proposers` param (an empty list allows nobody), one message, a `vMAJOR.MINOR.PATCH` name (plus optional `-<prerelease>` when `allow_prereleases` is true, default false), the same major and a later release than the last completed upgrade (higher minor or patch, or a later prerelease state of the same `MAJOR.MINOR.PATCH`), a name that has not run, and a valid plan
 - The tally check runs gov's `Tally` on a scratch context that is never written
 - The fastupgrade EndBlocker runs before gov's and staking's
 - Polling runs only when no timer is running and `height % poll_interval_blocks == 0`, skipping due queue keys and undecodable unrelated proposals. While a timer is running, `resolveTimer` runs on every block

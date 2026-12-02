@@ -1,6 +1,6 @@
 # x/fastupgrade
 
-Fast-tracks single-message minor software upgrades once gov's own tally would pass. This README contains the full operator contract.
+Fast-tracks single-message software upgrades once gov's own tally would pass. This README contains the full operator contract.
 
 The v12.0.0 upgrade enables the module with `timelock_blocks` 150, `postpone_blocks` 10, `poll_interval_blocks` 50, and one entry in `proposers`: `ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8`, the account that submits the upgrade proposals on mainnet and testnet. A generic genesis has it disabled, with an empty `proposers` list: gov must also add a proposer before the fast path can start. An exported genesis keeps the exported params, including `enabled`, but holds no timer and no completed-upgrade markers. Neither chain can start the fast path until x/upgrade completes a real upgrade on it.
 
@@ -11,11 +11,11 @@ A proposal is eligible when all of these hold:
 - Its proposer is in `proposers`. With an empty list, no proposal is eligible.
 - It has exactly one message, a `MsgSoftwareUpgrade`.
 - The plan is valid for x/upgrade: a positive height that is not below the current height, no `time`, and no `upgraded_client_state`.
-- The plan name is strict `vMAJOR.MINOR.PATCH`: digits only, no leading zeros, no suffix.
-- The plan has the same major version and a higher minor version than the last completed upgrade. The last completed upgrade is the one x/upgrade completed at the greatest height, not the highest version.
+- The plan name is strict `vMAJOR.MINOR.PATCH`: digits only, no leading zeros, no suffix. When `allow_prereleases` is true (off by default, intended for devnet and testnet), a `-<prerelease>` tag is also accepted, such as `-rc.1` or `-beta.1`: dot-separated identifiers of letters, digits, and hyphens, where a numeric identifier has no leading zero.
+- The plan has the same major version as the last completed upgrade and comes after it in release order: a higher minor or patch version, or the same `MAJOR.MINOR.PATCH` with a later prerelease state. A prerelease comes before its final release, and tags compare as in semver (`rc.2` before `rc.10`, `alpha` before `beta`), so `rc.1 -> rc.2 -> final` works and going back to an earlier `rc` does not. Patches replace the binary and normally have no upgrade name, but a plan name that has a higher patch counts as later. The last completed upgrade is the one x/upgrade completed at the greatest height, not the highest version. Its name is read whatever `allow_prereleases` says, because it is chain history: with the flag off, a plan for the next minor or the final release still works after a prerelease.
 - The plan name is not an upgrade that already ran.
 
-Anything else, including patch-only and major upgrades, uses stock governance.
+Anything else, including a plan of another major version or one that is not after the last completed upgrade, uses stock governance.
 
 Set the plan height as for a stock governance upgrade, after the proposal's voting deadline.
 
@@ -44,7 +44,7 @@ Only gov can change params, through a `MsgUpdateParams` proposal. The module has
   "messages": [{
     "@type": "/fastupgrade.MsgUpdateParams",
     "authority": "<gov module address>",
-    "params": {"enabled": true, "timelock_blocks": "150", "postpone_blocks": "10", "proposers": ["<proposer address>"], "poll_interval_blocks": "50"}
+    "params": {"enabled": true, "timelock_blocks": "150", "postpone_blocks": "10", "proposers": ["<proposer address>"], "poll_interval_blocks": "50", "allow_prereleases": false}
   }],
   "deposit": "<deposit>",
   "title": "Update fastupgrade params",
@@ -57,9 +57,10 @@ All params must be supplied. With a `proposers` list that is omitted or empty, n
 - `timelock_blocks` must be in [2, 100000].
 - `postpone_blocks` must be in [1, 100000].
 - `poll_interval_blocks` must be in [1, 100000].
+- `allow_prereleases` defaults to false. When true, plan names may carry a `-<prerelease>` tag (intended for devnet and testnet, where operators set it to `true`). It does not affect how the last completed upgrade is read.
 - `proposers` must hold at most 16 account addresses (`ethm1...`) in lower case, each one time.
 
-A new `proposers` list applies at the next check: a running timer whose proposer is no longer in the list is dropped at H-1 with `not_eligible`. A new timelock affects only timers started later. A new `postpone_blocks` applies at the next postponement. A new `poll_interval_blocks` applies from the next block when no timer is running. To turn the module off, set `enabled` to false; a running timer is dropped at the next block.
+A new `proposers` list or `allow_prereleases` value applies at the next check: a running timer that no longer qualifies is dropped at H-1 with `not_eligible`. A new timelock affects only timers started later. A new `postpone_blocks` applies at the next postponement. A new `poll_interval_blocks` applies from the next block when no timer is running. To turn the module off, set `enabled` to false; a running timer is dropped at the next block.
 
 ## Events
 

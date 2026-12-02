@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	// Test-only upgrade names: a base version and a minor bump of it.
+	// Test-only upgrade names: a base version and a later release of it.
 	fastUpgradeBaseName   = "v1.0.0"
-	fastUpgradeMinorName  = "v1.1.0"
+	fastUpgradeTargetName = "v1.1.0"
 	fastUpgradePlanInfo   = "binaries"
 	fastUpgradePlanHeight = int64(1_000_000)
 )
@@ -46,7 +46,7 @@ func (s *TestSuite) passProposal(title string, msgs ...sdktypes.Msg) {
 }
 
 // enableFastUpgrade enables x/fastupgrade and completes a no-op upgrade named
-// fastUpgradeBaseName. The fast path accepts only a minor bump of the last
+// fastUpgradeBaseName. The fast path accepts only a later release of the last
 // completed upgrade, and a new chain has no completed upgrade.
 func (s *TestSuite) enableFastUpgrade() {
 	s.Network().UpgradeKeeper().SetUpgradeHandler(fastUpgradeBaseName, func(_ context.Context, _ upgradetypes.Plan, vm module.VersionMap) (module.VersionMap, error) {
@@ -166,7 +166,7 @@ func (s *TestSuite) advanceToNextPollBlock() *abcitypes.ResponseFinalizeBlock {
 // before votingPeriod ends.
 func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 	s.enableFastUpgrade()
-	id := s.proposeMinorUpgrade()
+	id := s.proposeUpgrade()
 
 	res := s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
 	voteHeight := s.Network().GetContext().BlockHeight()
@@ -181,7 +181,7 @@ func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 
 	started := blockEvents(res, fastupgradetypes.EventTypeStarted)
 	require.Len(s.T(), started, 1)
-	require.Equal(s.T(), fastUpgradeMinorName, started[0][fastupgradetypes.AttributeKeyPlanName])
+	require.Equal(s.T(), fastUpgradeTargetName, started[0][fastupgradetypes.AttributeKeyPlanName])
 	require.Equal(s.T(), fastUpgradePlanInfo, started[0][fastupgradetypes.AttributeKeyPlanInfo])
 
 	timer, ok := s.committedTimer()
@@ -215,7 +215,7 @@ func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 	// x/upgrade behavior: the chain halts there until the new binary runs.
 	plan, err := s.Network().UpgradeKeeper().GetUpgradePlan(s.Network().GetContext())
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), upgradetypes.Plan{Name: fastUpgradeMinorName, Height: H, Info: fastUpgradePlanInfo}, plan)
+	require.Equal(s.T(), upgradetypes.Plan{Name: fastUpgradeTargetName, Height: H, Info: fastUpgradePlanInfo}, plan)
 
 	_, ok = s.committedTimer()
 	require.False(s.T(), ok)
@@ -227,7 +227,7 @@ func (s *TestSuite) TestFastUpgrade_EarlyCloseInCommittedBlocks() {
 // passes it at the original deadline and height.
 func (s *TestSuite) TestFastUpgrade_ProposerNotInListUsesStockGov() {
 	s.enableFastUpgrade()
-	id := s.proposeMinorUpgradeFrom(1)
+	id := s.proposeUpgradeFrom(1)
 
 	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
 	res := s.advanceToNextPollBlock()
@@ -241,7 +241,7 @@ func (s *TestSuite) TestFastUpgrade_ProposerNotInListUsesStockGov() {
 	require.Equal(s.T(), govv1.StatusPassed, s.committedProposal(id).Status)
 	plan, err := s.Network().UpgradeKeeper().GetUpgradePlan(s.Network().GetContext())
 	require.NoError(s.T(), err)
-	require.Equal(s.T(), upgradetypes.Plan{Name: fastUpgradeMinorName, Height: fastUpgradePlanHeight, Info: fastUpgradePlanInfo}, plan)
+	require.Equal(s.T(), upgradetypes.Plan{Name: fastUpgradeTargetName, Height: fastUpgradePlanHeight, Info: fastUpgradePlanInfo}, plan)
 }
 
 // TestFastUpgrade_VoteChangeFallsBackToStockGov checks vote changes in
@@ -250,7 +250,7 @@ func (s *TestSuite) TestFastUpgrade_ProposerNotInListUsesStockGov() {
 // at the original deadline.
 func (s *TestSuite) TestFastUpgrade_VoteChangeFallsBackToStockGov() {
 	s.enableFastUpgrade()
-	id := s.proposeMinorUpgrade()
+	id := s.proposeUpgrade()
 	original := s.committedProposal(id)
 
 	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
@@ -304,7 +304,7 @@ func (s *TestSuite) TestFastUpgrade_RemovalAtFinalCheckPostponesTimer() {
 	// The upgrade's own deadline must stay after the postponed final check.
 	require.NoError(s.T(), s.Network().NextBlockAfter(time.Minute))
 
-	id := s.proposeMinorUpgrade()
+	id := s.proposeUpgrade()
 	s.voteInOneBlock(removal, govv1.OptionYes, s.allValidators()...)
 	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
 	s.advanceToNextPollBlock()
@@ -333,15 +333,15 @@ func (s *TestSuite) TestFastUpgrade_RemovalAtFinalCheckPostponesTimer() {
 	require.Equal(s.T(), H, plan.Height)
 }
 
-func (s *TestSuite) proposeMinorUpgrade() uint64 {
-	return s.proposeMinorUpgradeFrom(0)
+func (s *TestSuite) proposeUpgrade() uint64 {
+	return s.proposeUpgradeFrom(0)
 }
 
-// proposeMinorUpgradeFrom submits the minor upgrade with the key at index.
-func (s *TestSuite) proposeMinorUpgradeFrom(index int) uint64 {
-	id, err := utils.SubmitProposal(s.factory, s.Network(), s.keyring.GetKey(index).Priv, fastUpgradeMinorName, &upgradetypes.MsgSoftwareUpgrade{
+// proposeUpgradeFrom submits the upgrade with the key at index.
+func (s *TestSuite) proposeUpgradeFrom(index int) uint64 {
+	id, err := utils.SubmitProposal(s.factory, s.Network(), s.keyring.GetKey(index).Priv, fastUpgradeTargetName, &upgradetypes.MsgSoftwareUpgrade{
 		Authority: s.govAuthority(),
-		Plan:      upgradetypes.Plan{Name: fastUpgradeMinorName, Height: fastUpgradePlanHeight, Info: fastUpgradePlanInfo},
+		Plan:      upgradetypes.Plan{Name: fastUpgradeTargetName, Height: fastUpgradePlanHeight, Info: fastUpgradePlanInfo},
 	})
 	require.NoError(s.T(), err)
 	return id

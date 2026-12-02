@@ -38,6 +38,7 @@ func DefaultParams() Params {
 		TimelockBlocks:     DefaultTimelockBlocks,
 		PostponeBlocks:     DefaultPostponeBlocks,
 		PollIntervalBlocks: DefaultPollIntervalBlocks,
+		AllowPrereleases:   false,
 	}
 }
 

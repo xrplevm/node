@@ -208,7 +208,7 @@ func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params) error
 		//
 		// Example: block 100 and timelock 150 give H = 250, and a plan height
 		// of 200 gets no timer, because 200 is below 249.
-		msg, reason, err := k.guards(ctx, p, params.Proposers, upgradeHeight-1)
+		msg, reason, err := k.guards(ctx, p, params, upgradeHeight-1)
 		if err != nil {
 			return err
 		}
@@ -252,7 +252,7 @@ func (k Keeper) startTimer(ctx sdk.Context, proposalID uint64, plan upgradetypes
 // moves H later and runs the final check again at the new H-1, after gov
 // processed the other proposal.
 func (k Keeper) closeVoteEarly(ctx sdk.Context, p govv1.Proposal, timer types.Timer, params types.Params) error {
-	msg, reason, err := k.guards(ctx, p, params.Proposers, ctx.BlockHeight())
+	msg, reason, err := k.guards(ctx, p, params, ctx.BlockHeight())
 	if err != nil {
 		return err
 	}
@@ -332,11 +332,11 @@ func addBlocks(height int64, blocks uint64) (int64, error) {
 }
 
 // guards runs the fast-path checks shared by timer start and H-1.
-func (k Keeper) guards(ctx sdk.Context, p govv1.Proposal, proposers []string, minPlanHeight int64) (*upgradetypes.MsgSoftwareUpgrade, types.Reason, error) {
+func (k Keeper) guards(ctx sdk.Context, p govv1.Proposal, params types.Params, minPlanHeight int64) (*upgradetypes.MsgSoftwareUpgrade, types.Reason, error) {
 	if !p.VotingEndTime.After(ctx.BlockTime()) {
 		return nil, types.ReasonNaturalDeadline, nil
 	}
-	msg, err := k.eligibleMinorMessage(ctx, p, proposers, minPlanHeight)
+	msg, err := k.eligibleUpgradeMessage(ctx, p, params, minPlanHeight)
 	if err != nil {
 		return nil, "", err
 	}

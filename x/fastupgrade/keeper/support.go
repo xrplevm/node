@@ -12,15 +12,17 @@ import (
 	"github.com/xrplevm/node/v12/x/fastupgrade/types"
 )
 
-// eligibleMinorMessage returns the proposal's upgrade message when the
-// proposer is in proposers, which allows nobody when it is empty, and the
-// proposal holds exactly one MsgSoftwareUpgrade whose plan is valid and not below
-// minPlanHeight, whose plan name is a strict vMAJOR.MINOR.PATCH with the same
-// major and a higher minor than the last completed upgrade, and whose plan
-// name has not already completed. It returns nil when the proposal is not
-// eligible.
-func (k Keeper) eligibleMinorMessage(ctx sdk.Context, p govv1.Proposal, proposers []string, minPlanHeight int64) (*upgradetypes.MsgSoftwareUpgrade, error) {
-	if !slices.Contains(proposers, p.Proposer) {
+// eligibleUpgradeMessage returns the proposal's upgrade message when the
+// proposer is in params.Proposers, which allows nobody when it is empty, and
+// the proposal holds exactly one MsgSoftwareUpgrade whose plan is valid and not
+// below minPlanHeight, whose plan name is a vMAJOR.MINOR.PATCH (plus optional
+// -<prerelease> when params.AllowPrereleases is true) release of the same major
+// that comes after the last completed upgrade, and whose plan name has not
+// already completed. The last completed upgrade is parsed with prereleases
+// always allowed, as it is chain history, not a proposal. It returns nil when
+// the proposal is not eligible.
+func (k Keeper) eligibleUpgradeMessage(ctx sdk.Context, p govv1.Proposal, params types.Params, minPlanHeight int64) (*upgradetypes.MsgSoftwareUpgrade, error) {
+	if !slices.Contains(params.Proposers, p.Proposer) {
 		return nil, nil
 	}
 	if len(p.Messages) != 1 {
@@ -40,7 +42,7 @@ func (k Keeper) eligibleMinorMessage(ctx sdk.Context, p govv1.Proposal, proposer
 	if msg.Plan.Height < minPlanHeight {
 		return nil, nil
 	}
-	target, ok := types.ParseVersion(msg.Plan.Name)
+	target, ok := types.ParseVersion(msg.Plan.Name, params.AllowPrereleases)
 	if !ok {
 		return nil, nil
 	}
@@ -48,8 +50,8 @@ func (k Keeper) eligibleMinorMessage(ctx sdk.Context, p govv1.Proposal, proposer
 	if err != nil {
 		return nil, err
 	}
-	base, ok := types.ParseVersion(lastName)
-	if !ok || !target.IsMinorBumpOf(base) {
+	base, ok := types.ParseVersion(lastName, true)
+	if !ok || !target.IsUpgradeOf(base) {
 		return nil, nil
 	}
 	// Reject plan names that already ran: x/upgrade refuses to run the same
