@@ -212,13 +212,10 @@ func (k Keeper) checkActiveProposals(ctx sdk.Context, params types.Params) error
 		if err != nil {
 			return err
 		}
-		switch reason {
-		case types.ReasonOK:
+		// No plan_pending case: the check above returned when a plan exists, and
+		// the scan writes none. Other reasons only skip this proposal.
+		if reason == types.ReasonOK {
 			return k.startTimer(ctx, id, msg.Plan, upgradeHeight)
-		case types.ReasonPlanPending:
-			return nil
-		default:
-			continue
 		}
 	}
 	return nil

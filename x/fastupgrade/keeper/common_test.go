@@ -204,15 +204,10 @@ func (f *fixture) vote(id uint64, voter sdk.AccAddress, options govv1.WeightedVo
 	require.NoError(f.t, f.app.GovKeeper.AddVote(f.ctx, id, voter, options, ""))
 }
 
-func yes() govv1.WeightedVoteOptions { return govv1.NewNonSplitVoteOption(govv1.OptionYes) }
-func no() govv1.WeightedVoteOptions  { return govv1.NewNonSplitVoteOption(govv1.OptionNo) }
-
-func split(yesWeight, noWeight string) govv1.WeightedVoteOptions {
-	return govv1.WeightedVoteOptions{
-		{Option: govv1.OptionYes, Weight: yesWeight},
-		{Option: govv1.OptionNo, Weight: noWeight},
-	}
-}
+func yes() govv1.WeightedVoteOptions     { return govv1.NewNonSplitVoteOption(govv1.OptionYes) }
+func no() govv1.WeightedVoteOptions      { return govv1.NewNonSplitVoteOption(govv1.OptionNo) }
+func abstain() govv1.WeightedVoteOptions { return govv1.NewNonSplitVoteOption(govv1.OptionAbstain) }
+func veto() govv1.WeightedVoteOptions    { return govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto) }
 
 // fullEndBlock runs our EndBlocker and then gov's, the app's order.
 func (f *fixture) fullEndBlock() {
@@ -303,19 +298,6 @@ func (f *fixture) planHeight(p govv1.Proposal) int64 {
 	msg, ok := p.Messages[0].GetCachedValue().(*upgradetypes.MsgSoftwareUpgrade)
 	require.True(f.t, ok)
 	return msg.Plan.Height
-}
-
-// jail jails the validator and runs staking's EndBlocker, so it leaves the
-// bonded set and the bonded pool.
-func (f *fixture) jail(operator sdk.AccAddress) {
-	f.t.Helper()
-	val, err := f.app.StakingKeeper.GetValidator(f.ctx, sdk.ValAddress(operator))
-	require.NoError(f.t, err)
-	cons, err := val.GetConsAddr()
-	require.NoError(f.t, err)
-	require.NoError(f.t, f.app.StakingKeeper.Jail(f.ctx, cons))
-	_, err = f.app.StakingKeeper.EndBlocker(f.ctx)
-	require.NoError(f.t, err)
 }
 
 // delegate bonds amount from delegator to the validator. The delegator then

@@ -22,32 +22,18 @@ func TestKeeper_ExportGenesis(t *testing.T) {
 }
 
 func TestKeeper_InitGenesis(t *testing.T) {
-	tt := []struct {
-		name        string
-		params      types.Params
-		expectedErr error
-	}{
-		{
-			name:        "should fail - invalid params",
-			params:      types.Params{TimelockBlocks: 0},
-			expectedErr: types.ErrInvalidParams,
-		},
-		{
-			name:   "should pass - valid enabled params",
-			params: types.Params{Enabled: true, TimelockBlocks: 150, PostponeBlocks: 10, PollIntervalBlocks: 50},
-		},
-	}
+	f := newFixture(t)
 
-	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
+	err := f.k.InitGenesis(f.ctx, types.GenesisState{Params: types.Params{TimelockBlocks: 0}})
+	require.ErrorIs(t, err, types.ErrInvalidParams)
 
-			err := f.k.InitGenesis(f.ctx, types.GenesisState{Params: tc.params})
-			if tc.expectedErr != nil {
-				require.ErrorIs(t, err, tc.expectedErr)
-				return
-			}
-			require.NoError(t, err)
-		})
+	params := types.Params{
+		Enabled: true, TimelockBlocks: 150, PostponeBlocks: 10,
+		Proposers: []string{f.other.String()}, PollIntervalBlocks: 25, AllowPrereleases: true,
 	}
+	require.NoError(t, f.k.InitGenesis(f.ctx, types.GenesisState{Params: params}))
+
+	gs, err := f.k.ExportGenesis(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, &types.GenesisState{Params: params}, gs)
 }

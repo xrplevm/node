@@ -21,7 +21,7 @@ Set the plan height as for a stock governance upgrade, after the proposal's voti
 
 ## Operator flow
 
-1. Before voting, stage the target binary for Cosmovisor at `$DAEMON_HOME/cosmovisor/upgrades/<plan name>/bin/exrpd`, for example `cosmovisor/upgrades/v12.1.0/bin/exrpd`. Cosmovisor then switches the node to the target binary by itself at the upgrade height.
+1. Validators are required to run Cosmovisor for the fast path to work safely. Before voting, stage the target binary for Cosmovisor at `$DAEMON_HOME/cosmovisor/upgrades/<plan name>/bin/exrpd`, for example `cosmovisor/upgrades/v12.1.0/bin/exrpd`. The module intentionally relies on gov's own tally alone (with no extra bonded-stake threshold), so once enough votes pass gov's tally, Cosmovisor switches every node to the target binary on time at height H.
 2. Vote with a normal `MsgVote`.
 3. When no timer is running, EndBlock polls active proposals on every block whose height is a multiple of `poll_interval_blocks` (`block_height % poll_interval_blocks == 0`), newest proposal ID first. On the first poll block where gov's own tally would pass, the module starts a timer. The `fastupgrade_started` event and `exrpd q fastupgrade timer` give the upgrade height H, which is that poll block's height plus `timelock_blocks`. A proposal whose original plan height is below H-1 does not start a timer, because that height would be in the past at the final check.
 4. Until H-1, any validator can change its vote. A No or NoWithVeto vote stops the fast path only if gov's own tally no longer passes at H-1.
@@ -79,7 +79,7 @@ Reasons:
 | --- | --- |
 | `gov_tally_rejected` | Gov's tally no longer passes at H-1. |
 | `natural_deadline` | The proposal's own deadline arrived before the vote closed early. The timer is dropped in the block of the deadline, and stock gov decides with the original height. If gov converts an expedited proposal to a regular one there, it deletes all votes: after new votes, a new timer can start at the next poll block in which gov's tally passes. |
-| `not_eligible` | The proposal is no longer eligible: another upgrade completed during the timelock, the chain passed the plan's original height, or gov removed the proposer from `proposers`. |
+| `not_eligible` | The proposal is no longer eligible: another upgrade completed during the timelock, the chain passed the plan's original height, gov removed the proposer from `proposers`, or gov disabled `allow_prereleases`. |
 | `plan_pending` | Another upgrade plan is scheduled. |
 | `disabled` | The module was disabled. |
 | `not_voting` | The proposal is no longer in its voting period, for example because the proposer cancelled it. |

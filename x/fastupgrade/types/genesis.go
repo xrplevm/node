@@ -5,8 +5,7 @@ func DefaultGenesis() *GenesisState {
 	return &GenesisState{Params: DefaultParams()}
 }
 
-// Validate performs stateless genesis validation. Gov compatibility is checked
-// at runtime instead, so an export still imports after gov params change.
+// Validate performs stateless genesis validation.
 func (gs GenesisState) Validate() error {
 	return gs.Params.Validate()
 }

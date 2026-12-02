@@ -87,7 +87,10 @@ func (k Keeper) upgradePlanExists(ctx sdk.Context) (bool, error) {
 }
 
 // tallyCheck runs gov's stock Tally on a scratch copy of state that is never
-// written back: Tally deletes every vote it counts.
+// written back: Tally deletes every vote it counts. Relying on gov's own tally
+// alone (with no extra bonded-stake floor) is intentional: validators are
+// required to run Cosmovisor with the upgrade binary staged so every node
+// switches automatically at H once gov's tally passes.
 func (k Keeper) tallyCheck(ctx sdk.Context, p govv1.Proposal) (types.Reason, error) {
 	cacheCtx, _ := ctx.CacheContext()
 	passes, _, _, err := k.gov.Tally(cacheCtx, p)

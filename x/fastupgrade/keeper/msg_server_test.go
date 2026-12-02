@@ -15,7 +15,10 @@ func TestMsgServer_UpdateParams(t *testing.T) {
 	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName).String()
 	otherAddr := authtypes.NewModuleAddress("other").String()
 
-	valid := types.Params{Enabled: true, TimelockBlocks: 2, PostponeBlocks: 1, PollIntervalBlocks: 1}
+	valid := types.Params{
+		Enabled: true, TimelockBlocks: 2, PostponeBlocks: 1,
+		Proposers: []string{otherAddr}, PollIntervalBlocks: 1, AllowPrereleases: true,
+	}
 
 	tt := []struct {
 		name        string

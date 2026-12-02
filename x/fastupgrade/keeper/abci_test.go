@@ -56,6 +56,7 @@ func TestKeeper_EndBlock_TimerStartKeepsVotesAndTally(t *testing.T) {
 func TestKeeper_EndBlock_GovTally(t *testing.T) {
 	tt := []struct {
 		name            string
+		expedited       bool
 		votes           func(f *fixture, id uint64)
 		expectedStarted bool
 	}{
@@ -80,23 +81,39 @@ func TestKeeper_EndBlock_GovTally(t *testing.T) {
 			name: "should not start the timer - veto rejects gov tally",
 			votes: func(f *fixture, id uint64) {
 				f.votes(id, 3, yes())
-				f.vote(id, f.vals[3], govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto))
-				f.vote(id, f.vals[4], govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto))
+				f.vote(id, f.vals[3], veto())
+				f.vote(id, f.vals[4], veto())
 			},
 		},
 		{
-			name: "should start the timer - weighted yes passes gov tally",
+			name: "should start the timer - abstain supplies quorum for yes",
 			votes: func(f *fixture, id uint64) {
-				f.votes(id, 2, yes())
-				f.vote(id, f.vals[2], split("0.6", "0.4"))
+				f.vote(id, f.vals[0], yes())
+				f.vote(id, f.vals[1], abstain())
 			},
 			expectedStarted: true,
 		},
 		{
-			name: "should start the timer - jailed validator is not in the bonded pool",
+			name:  "should not start the timer - all abstain rejects gov tally",
+			votes: func(f *fixture, id uint64) { f.votes(id, 2, abstain()) },
+		},
+		{
+			// 3/5 = 0.60 passes the regular 0.50 threshold, but fails gov's
+			// 0.667 expedited threshold.
+			name:      "should not start the timer - expedited fails expedited threshold",
+			expedited: true,
 			votes: func(f *fixture, id uint64) {
-				f.jail(f.vals[4])
+				f.votes(id, 3, yes())
+				f.vote(id, f.vals[3], no())
+				f.vote(id, f.vals[4], no())
+			},
+		},
+		{
+			name:      "should start the timer - expedited passes expedited threshold",
+			expedited: true,
+			votes: func(f *fixture, id uint64) {
 				f.votes(id, 4, yes())
+				f.vote(id, f.vals[4], no())
 			},
 			expectedStarted: true,
 		},
@@ -105,12 +122,22 @@ func TestKeeper_EndBlock_GovTally(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.proposeUpgrade()
+			var id uint64
+			if tc.expedited {
+				p, err := f.app.GovKeeper.SubmitProposal(f.ctx, []sdk.Msg{f.upgradeMsg(targetVersion)}, "", "title", "summary", f.other, true)
+				require.NoError(t, err)
+				require.NoError(t, f.app.GovKeeper.ActivateVotingPeriod(f.ctx, p))
+				id = p.Id
+			} else {
+				id = f.proposeUpgrade()
+			}
 
 			tc.votes(f, id)
+			beforeVotes := f.storedVotes(id)
 			f.endBlock()
 
 			f.requireStartOutcome(id, tc.expectedStarted)
+			require.Equal(t, beforeVotes, f.storedVotes(id))
 		})
 	}
 }
@@ -175,6 +202,25 @@ func TestKeeper_EndBlock_NewestCandidateDecides(t *testing.T) {
 		newer := f.propose(msg)
 		f.votes(older, numValidators, yes())
 		f.votes(newer, numValidators, yes())
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, older, timer.ProposalId)
+		f.requireSingleEvent(types.EventTypeStarted, nil)
+	})
+
+	// The newest proposal is due on this poll block, so gov handles it later
+	// in EndBlock and the poll skips it in favor of the older candidate.
+	t.Run("should start the timer for the older - the newest is due on this poll block", func(t *testing.T) {
+		f := newFixture(t)
+		older := f.proposeUpgrade()
+		period := time.Second
+		f.setGovParams(func(p *govv1.Params) { p.VotingPeriod = &period })
+		newer := f.propose(f.upgradeMsg("v1.2.0"))
+		f.votes(older, numValidators, yes())
+		f.votes(newer, numValidators, yes())
+
+		f.setBlock(f.ctx.BlockHeight(), *f.proposal(newer).VotingEndTime)
 		f.endBlock()
 		timer, ok := f.timer()
 		require.True(t, ok)
@@ -368,6 +414,10 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 	tt := []struct {
 		name           string
 		expectedReason string
+		// setup runs before the proposal is submitted. It is optional.
+		setup func(f *fixture)
+		// propose submits the proposal under test. Defaults to proposeUpgrade.
+		propose func(f *fixture) uint64
 		// during runs after the timer started, before H-1.
 		during func(f *fixture, id uint64)
 		// atFinal runs in the H-1 block before EndBlock. It is optional.
@@ -405,6 +455,25 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 			},
 		},
 		{
+			name:           "should drop the timer - allow_prereleases disabled",
+			expectedReason: "not_eligible",
+			setup: func(f *fixture) {
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = true
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+			propose: func(f *fixture) uint64 {
+				return f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+			},
+			during: func(f *fixture, _ uint64) {
+				params, err := f.k.Params.Get(f.ctx)
+				require.NoError(f.t, err)
+				params.AllowPrereleases = false
+				require.NoError(f.t, f.k.SetParams(f.ctx, params))
+			},
+		},
+		{
 			name:           "should drop the timer - plan pending",
 			expectedReason: "plan_pending",
 			during: func(f *fixture, _ uint64) {
@@ -418,7 +487,7 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 			expectedReason: "gov_tally_rejected",
 			during: func(f *fixture, id uint64) {
 				f.delegate(f.other, f.vals[0], tokens.MulRaw(3))
-				f.vote(id, f.other, govv1.NewNonSplitVoteOption(govv1.OptionNoWithVeto))
+				f.vote(id, f.other, veto())
 			},
 		},
 		{
@@ -439,7 +508,14 @@ func TestKeeper_EndBlock_FinalCheckDropsKeepOriginalProposal(t *testing.T) {
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			id := f.proposeUpgrade()
+			if tc.setup != nil {
+				tc.setup(f)
+			}
+			propose := tc.propose
+			if propose == nil {
+				propose = (*fixture).proposeUpgrade
+			}
+			id := propose(f)
 			timer := f.startTimer(id)
 			original := f.proposal(id)
 
@@ -988,6 +1064,30 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 			types.AttributeKeyProposalID: strconv.FormatUint(valid, 10),
 		})
 	})
+
+	t.Run("should start on the next poll block after allow_prereleases is enabled", func(t *testing.T) {
+		f := newFixture(t)
+		id := f.propose(f.upgradeMsg("v1.1.0-rc.1"))
+		f.votes(id, numValidators, yes())
+
+		f.endBlock()
+		f.requireStartOutcome(id, false)
+
+		f.nextBlock()
+		params, err := f.k.Params.Get(f.ctx)
+		require.NoError(t, err)
+		params.AllowPrereleases = true
+		require.NoError(t, f.k.SetParams(f.ctx, params))
+
+		f.advanceTo(150)
+		f.endBlock()
+		timer, ok := f.timer()
+		require.True(t, ok)
+		require.Equal(t, types.Timer{ProposalId: id, UpgradeHeight: 150 + int64(types.DefaultTimelockBlocks)}, timer)
+		f.requireSingleEvent(types.EventTypeStarted, map[string]string{
+			types.AttributeKeyProposalID: strconv.FormatUint(id, 10),
+		})
+	})
 }
 
 // An expedited proposal that becomes regular loses its timer at the
@@ -1107,4 +1207,33 @@ func TestKeeper_EndBlock_OtherProposalDueAtFinalCheckPostponesTimer(t *testing.T
 	p := f.proposal(id)
 	require.Equal(t, govv1.StatusPassed, p.Status)
 	require.Equal(t, H, f.planHeight(p))
+}
+
+// Postponing H-1 past the proposal's original plan height drops the timer at
+// the postponed final check with not_eligible, leaving the proposal untouched.
+func TestKeeper_EndBlock_PostponedPastOriginalPlanHeightDrops(t *testing.T) {
+	f := newFixture(t)
+	msg := f.upgradeMsg(targetVersion)
+	msg.Plan.Height = upgradeHeight - 1
+	id := f.propose(msg)
+	timer := f.startTimer(id)
+	original := f.proposal(id)
+
+	finalCheck := timer.UpgradeHeight - 1
+	period := time.Duration(finalCheck-f.ctx.BlockHeight())*time.Second - time.Millisecond
+	f.setGovParams(func(p *govv1.Params) { p.VotingPeriod = &period })
+	f.propose(f.upgradeMsg("v2.0.0"))
+
+	f.advanceTo(finalCheck)
+	f.fullEndBlock()
+	postponed, ok := f.timer()
+	require.True(t, ok)
+	require.Equal(t, timer.UpgradeHeight+int64(types.DefaultPostponeBlocks), postponed.UpgradeHeight)
+
+	// At the postponed H-1, the block height is now past the proposal's
+	// original plan height, so guards rejects it as not_eligible.
+	f.advanceTo(postponed.UpgradeHeight - 1)
+	f.endBlock()
+	f.requireDropped(postponed, "not_eligible")
+	require.Equal(t, original, f.proposal(id))
 }
