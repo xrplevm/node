@@ -35,7 +35,7 @@ exrpd q fastupgrade params -o json   # {"params":{"enabled":true,"timelock_block
 exrpd q fastupgrade timer -o json    # {} with no timer, else {"timer":{"proposal_id":"N","upgrade_height":"H"}}
 ```
 
-The CLI's JSON output omits fields with zero values, so `enabled` is absent when it is false. REST: `/xrplevm/fastupgrade/params`, `/xrplevm/fastupgrade/timer`.
+The CLI's JSON output omits fields with zero values, so `enabled` and `allow_prereleases` are absent when they are false. REST: `/xrplevm/fastupgrade/params`, `/xrplevm/fastupgrade/timer`.
 
 Only gov can change params, through a `MsgUpdateParams` proposal. The module has no transaction command of its own. Create the proposal with `exrpd tx gov draft-proposal` and choose `/fastupgrade.MsgUpdateParams` as the message type, or write the JSON below. Submit it with `exrpd tx gov submit-proposal proposal.json --from <key> ...`. `authority` is the gov module address from `exrpd q auth module-account gov`:
 
@@ -94,7 +94,7 @@ Gov runs after this module in the same block. A proposal that gov executes in bl
 
 Any account can cause a postponement with a proposal that ends in block H-1, including one that fails. A proposal submitted after the upgrade proposal cannot end sooner than gov's `expedited_voting_period` later, so it cannot postpone a final check that comes before that. The timelock is always much shorter than `expedited_voting_period`, because a fast path that takes as long as an expedited vote has no purpose. Vote soon after submission.
 
-Logs, under `module=x/fastupgrade`: `fast upgrade timer started`, `fast upgrade timer dropped`, `fast upgrade timer postponed`, `fast upgrade vote closed early`.
+Logs, under `module=x/fastupgrade`: `fast upgrade timer started`, `fast upgrade timer dropped`, `fast upgrade timer postponed`, `fast upgrade vote closed early`, plus error logs `skipping undecodable active proposal` and `fast upgrade end block failed`.
 
 ## State
 

@@ -238,8 +238,6 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 		// planHeight is the plan height of the proposal. The default is
 		// originalHeight.
 		planHeight int64
-		// voters is how many validators vote Yes. The default is all of them.
-		voters int
 		// before runs after the votes, before EndBlock. It is optional.
 		before          func(f *fixture, id uint64)
 		expectedStarted bool
@@ -297,19 +295,15 @@ func TestKeeper_EndBlock_StartGuards(t *testing.T) {
 			if tc.planHeight != 0 {
 				msg.Plan.Height = tc.planHeight
 			}
-			if tc.voters == 0 {
-				tc.voters = numValidators
-			}
-
 			id := f.propose(msg)
-			f.votes(id, tc.voters, yes())
+			f.votes(id, numValidators, yes())
 			if tc.before != nil {
 				tc.before(f, id)
 			}
 			f.endBlock()
 
 			f.requireStartOutcome(id, tc.expectedStarted)
-			require.Equal(t, tc.voters, f.storedVotes(id))
+			require.Equal(t, numValidators, f.storedVotes(id))
 		})
 	}
 }

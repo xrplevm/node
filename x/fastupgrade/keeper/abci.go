@@ -315,7 +315,9 @@ func (k Keeper) postponeTimer(ctx sdk.Context, timer types.Timer, postpone uint6
 }
 
 func isPollBlock(height int64, interval uint64) bool {
-	if height <= 0 {
+	// Params.Validate requires interval >= 1, so interval == 0 is unreachable
+	// through supported inputs; guard it anyway to prevent a divide-by-zero panic.
+	if height <= 0 || interval == 0 {
 		return false
 	}
 	return uint64(height)%interval == 0

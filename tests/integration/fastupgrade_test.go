@@ -333,6 +333,60 @@ func (s *TestSuite) TestFastUpgrade_RemovalAtFinalCheckPostponesTimer() {
 	require.Equal(s.T(), H, plan.Height)
 }
 
+// TestFastUpgrade_AllowPrereleasesInCommittedBlocks checks release ordering
+// and allow_prereleases in committed blocks: a patch prerelease gets no timer
+// while allow_prereleases is false, and closes early once gov enables it.
+func (s *TestSuite) TestFastUpgrade_AllowPrereleasesInCommittedBlocks() {
+	s.enableFastUpgrade()
+	const prereleaseName = "v1.0.1-rc.1"
+	proposePrerelease := func() uint64 {
+		id, err := utils.SubmitProposal(s.factory, s.Network(), s.keyring.GetKey(0).Priv, prereleaseName, &upgradetypes.MsgSoftwareUpgrade{
+			Authority: s.govAuthority(),
+			Plan:      upgradetypes.Plan{Name: prereleaseName, Height: fastUpgradePlanHeight, Info: fastUpgradePlanInfo},
+		})
+		require.NoError(s.T(), err)
+		return id
+	}
+
+	// Default allow_prereleases=false rejects a prerelease on the poll block.
+	blockedID := proposePrerelease()
+	s.voteInOneBlock(blockedID, govv1.OptionYes, s.allValidators()...)
+	res := s.advanceToNextPollBlock()
+	require.Empty(s.T(), blockEvents(res, fastupgradetypes.EventTypeStarted))
+	_, ok := s.committedTimer()
+	require.False(s.T(), ok)
+
+	// Reject blockedID so it does not schedule a pending plan when votingPeriod elapses.
+	s.voteInOneBlock(blockedID, govv1.OptionNo, s.allValidators()...)
+
+	params := fastupgradetypes.DefaultParams()
+	params.Enabled = true
+	params.Proposers = []string{s.keyring.GetKey(0).AccAddr.String()}
+	params.AllowPrereleases = true
+	s.passProposal("allow prereleases", &fastupgradetypes.MsgUpdateParams{
+		Authority: s.govAuthority(),
+		Params:    params,
+	})
+	require.Equal(s.T(), govv1.StatusRejected, s.committedProposal(blockedID).Status)
+
+	// With allow_prereleases=true, the same patch prerelease fast-tracks.
+	id := proposePrerelease()
+	s.voteInOneBlock(id, govv1.OptionYes, s.allValidators()...)
+	res = s.advanceToNextPollBlock()
+	H := s.Network().GetContext().BlockHeight() + int64(fastupgradetypes.DefaultTimelockBlocks)
+	require.Len(s.T(), blockEvents(res, fastupgradetypes.EventTypeStarted), 1)
+	timer, ok := s.committedTimer()
+	require.True(s.T(), ok)
+	require.Equal(s.T(), fastupgradetypes.Timer{ProposalId: id, UpgradeHeight: H}, timer)
+
+	res = s.advanceToHeight(H - 1)
+	require.Len(s.T(), blockEvents(res, fastupgradetypes.EventTypeEarlyClose), 1)
+	require.Equal(s.T(), govv1.StatusPassed, s.committedProposal(id).Status)
+	plan, err := s.Network().UpgradeKeeper().GetUpgradePlan(s.Network().GetContext())
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), upgradetypes.Plan{Name: prereleaseName, Height: H, Info: fastUpgradePlanInfo}, plan)
+}
+
 func (s *TestSuite) proposeUpgrade() uint64 {
 	return s.proposeUpgradeFrom(0)
 }

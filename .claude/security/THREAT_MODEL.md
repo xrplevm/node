@@ -244,7 +244,7 @@ These must always hold. Verify them in every audit.
 
 ### 9. Fast Upgrades
 
-**Entry**: gov votes by every path that the app routes, gov proposals from any account, and `MsgUpdateParams` from the authority
+**Entry**: gov votes, gov proposals from any account, and `MsgUpdateParams` from the authority
 
 **Threats**:
 - A fast upgrade starts or closes when gov's tally would not pass (for example because a validator set or gov param changes in the same block)
@@ -292,7 +292,7 @@ These are common vulnerability patterns in Cosmos SDK chains that should be chec
 In the OSS Scanner image (`.oss-scanner/Dockerfile`) there is no network. All Go modules, `golangci-lint` and `mockgen` are installed, and all test binaries are already compiled.
 
 - Build: `make build` -> `bin/exrpd`. The scanner image builds it without stripping.
-- PoA unit tests: `make test-poa`. Ante decorator tests: `go test ./x/poa/ante/`.
+- PoA unit tests: `make test-poa`. Ante decorator tests: `go test ./x/poa/ante/`. Fast upgrade unit tests: `make test-fastupgrade`.
 - Integration tests (in-process multi-validator network): `make test-integration`. The suite is in `tests/integration/`. Put a proof of concept here when it needs real blocks, staking and slashing.
 - Simulation (slow, 100 blocks): `make test-sim-full-app-fast`.
 - Local single-node chain: `./local-node.sh` (runs `make build`, uses `bin/exrpd`, stores state in `.exrpd/`).

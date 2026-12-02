@@ -25,7 +25,7 @@ proto/                  # Protobuf definitions (gRPC API surface)
 types/                  # Core types (address prefixes, denominations)
 testutil/               # Test helpers
 tests/                  # Integration tests
-security/               # Security audit scope and threat model
+.claude/security/       # Security audit scope and threat model
 ```
 
 ## Security Audits
