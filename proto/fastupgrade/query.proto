@@ -12,11 +12,11 @@ option go_package = "github.com/xrplevm/node/v12/x/fastupgrade/types";
 service Query {
   // Params queries the parameters of the module.
   rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
-    option (google.api.http).get = "/exrp/fastupgrade/params";
+    option (google.api.http).get = "/xrplevm/fastupgrade/params";
   }
   // Timer queries the running timer, if any.
   rpc Timer(QueryTimerRequest) returns (QueryTimerResponse) {
-    option (google.api.http).get = "/exrp/fastupgrade/timer";
+    option (google.api.http).get = "/xrplevm/fastupgrade/timer";
   }
 }
 
