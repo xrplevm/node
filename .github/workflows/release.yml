@@ -41,7 +41,7 @@ jobs:
           echo "VERSION=${TAG#v}" >> $GITHUB_ENV
       - id: sdk-ssh
         name: Configure private SDK access
-        uses: ./.github/actions/private-repo-ssh
+        uses: $/.github/actions/private-repo-ssh
         with:
           name: sdk
           repo: github.com/xrplevm/priv-cosmos-sdk
