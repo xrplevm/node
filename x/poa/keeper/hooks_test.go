@@ -49,9 +49,6 @@ func TestHooks_AfterProposalVote(t *testing.T) {
 				stakingKeeper.EXPECT().GetAllDelegatorDelegations(ctx, voterAddr).Return([]stakingtypes.Delegation{
 					{DelegatorAddress: voterAddr.String(), ValidatorAddress: valAddr.String(), Shares: math.LegacyNewDec(1_000_000)},
 				}, nil)
-				stakingKeeper.EXPECT().GetValidator(ctx, valAddr).Return(
-					stakingtypes.Validator{Status: stakingtypes.Bonded, Jailed: true, Tokens: math.NewInt(1_000_000)}, nil,
-				)
 			},
 			expectedErr: types.ErrVoterHasNoStake,
 		},
@@ -64,9 +61,6 @@ func TestHooks_AfterProposalVote(t *testing.T) {
 				stakingKeeper.EXPECT().GetAllDelegatorDelegations(ctx, voterAddr).Return([]stakingtypes.Delegation{
 					{DelegatorAddress: voterAddr.String(), ValidatorAddress: valAddr.String(), Shares: math.LegacyNewDec(1_000_000)},
 				}, nil)
-				stakingKeeper.EXPECT().GetValidator(ctx, valAddr).Return(
-					stakingtypes.Validator{Status: stakingtypes.Unbonding, Jailed: true, Tokens: math.NewInt(1_000_000)}, nil,
-				)
 			},
 			expectedErr: types.ErrVoterHasNoStake,
 		},
@@ -118,9 +112,6 @@ func TestHooks_AfterProposalVote(t *testing.T) {
 					{DelegatorAddress: voterAddr.String(), ValidatorAddress: valAddr.String(), Shares: math.LegacyNewDec(1_000_000)},
 					{DelegatorAddress: voterAddr.String(), ValidatorAddress: otherValAddr.String(), Shares: math.LegacyNewDec(100)},
 				}, nil)
-				stakingKeeper.EXPECT().GetValidator(ctx, valAddr).Return(
-					stakingtypes.Validator{Status: stakingtypes.Unbonding, Jailed: true, Tokens: math.NewInt(1_000_000)}, nil,
-				)
 				stakingKeeper.EXPECT().GetValidator(ctx, otherValAddr).Return(
 					stakingtypes.Validator{Status: stakingtypes.Bonded, Tokens: math.NewInt(1_000_000)}, nil,
 				)

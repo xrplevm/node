@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"bytes"
 	"context"
 
 	"cosmossdk.io/errors"
@@ -55,6 +56,10 @@ func (h Hooks) AfterProposalVote(ctx context.Context, _ uint64, voterAddr sdk.Ac
 		valAddr, err := sdk.ValAddressFromBech32(delegation.GetValidatorAddr())
 		if err != nil {
 			return err
+		}
+		// Skip self-delegation; voterAddr was already checked as a validator above.
+		if bytes.Equal(valAddr, voterAddr) {
+			continue
 		}
 		delVal, err := h.k.sk.GetValidator(ctx, valAddr)
 		if errors.IsOf(err, stakingtypes.ErrNoValidatorFound) {
