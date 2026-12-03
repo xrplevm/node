@@ -9,6 +9,8 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	evmtypes "github.com/cosmos/evm/x/vm/types"
+
+	fastupgradetypes "github.com/xrplevm/node/v12/x/fastupgrade/types"
 )
 
 func CreateUpgradeHandler(
@@ -16,6 +18,7 @@ func CreateUpgradeHandler(
 	configurator module.Configurator,
 	evmKeeper EvmKeeper,
 	keys map[string]*storetypes.KVStoreKey,
+	fastUpgradeKeeper FastUpgradeKeeper,
 ) upgradetypes.UpgradeHandler {
 	return func(c context.Context, _ upgradetypes.Plan, vm module.VersionMap) (module.VersionMap, error) {
 		ctx := sdk.UnwrapSDKContext(c)
@@ -29,7 +32,6 @@ func CreateUpgradeHandler(
 			}
 			logger.Info("Emptied retired store", "store", name, "keys_deleted", deleted)
 		}
-
 		vm, err := mm.RunMigrations(ctx, configurator, vm)
 		if err != nil {
 			return nil, err
@@ -38,6 +40,17 @@ func CreateUpgradeHandler(
 		if err := disableGovPrecompile(ctx, evmKeeper); err != nil {
 			return nil, err
 		}
+
+		// RunMigrations initialized x/fastupgrade with its disabled defaults.
+		// Enable it for the proposals of FastUpgradeProposer, with the same
+		// validation as MsgUpdateParams.
+		params := fastupgradetypes.DefaultParams()
+		params.Enabled = true
+		params.Proposers = []string{FastUpgradeProposer}
+		if err := fastUpgradeKeeper.SetParams(ctx, params); err != nil {
+			return nil, err
+		}
+		logger.Info("Enabled x/fastupgrade", "timelock_blocks", params.TimelockBlocks, "poll_interval_blocks", params.PollIntervalBlocks, "proposers", params.Proposers)
 
 		return vm, nil
 	}
