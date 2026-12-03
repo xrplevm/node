@@ -16,6 +16,7 @@ This is the only threat model for this repository. Internal AI-assisted audits a
   - `MsgAddValidator` and `MsgRemoveValidator`: the signer must be the module authority (the gov module account). The add flow mints the bond tokens to the validator. The remove flow slashes 100%, unbonds, and burns.
   - `MsgSelfRemoveValidator`: a validator removes itself. The signer is the validator account.
   - `x/poa/ante/poa.go`: blocks `MsgDelegate`, `MsgUndelegate`, `MsgBeginRedelegate`, `MsgCancelUnbondingDelegation` and `MsgCreateValidator` in user txs after height 0. Users must not change the validator set or stake through staking messages.
+  - `x/poa/keeper/hooks.go`: wired as `GovKeeper`'s `GovHooks` in `app/app.go`. `AfterProposalVote` rejects votes from accounts that have no active bonded stake (`Bonded`, not `Jailed`, positive `Tokens`), either directly as a validator or through a positive-share delegation.
 - `x/fastupgrade/`: our own module. It fast-tracks software upgrades (`x/fastupgrade/README.md`).
   - Its EndBlocker runs before gov's. When no timer is running, it polls active voting proposals every `poll_interval_blocks` blocks (`height % poll_interval_blocks == 0`), newest proposal ID first. When gov's own tally passes on an eligible single-message `MsgSoftwareUpgrade`, it starts a timer for height H. While a timer is running, EndBlock checks it every block; at H-1 it rechecks everything, rewrites the plan height to H, and ends the vote, so gov executes the proposal in that block.
   - `MsgUpdateParams`: the signer must be the module authority (the gov module account).
@@ -52,6 +53,7 @@ These must always hold. Verify them in every audit.
 7. The rate limiting middleware stays in the IBC transfer stack. ICA host is removed in v12: the IBC router does not route the `icahost` port on any network.
 8. Apart from a proposer's cancel, only `x/fastupgrade` ends a vote before its deadline, and only for a proposal with exactly one `MsgSoftwareUpgrade` whose proposer is in the `proposers` param, whose plan name is a later release of the same major than the last completed upgrade (a higher minor or patch, or a later prerelease state of the same `MAJOR.MINOR.PATCH`; `-<prerelease>` plan names only when gov sets `allow_prereleases` to true, default false), and whose plan name has not already completed. An empty `proposers` list allows nobody. It requires gov's own tally passing in the same block. An unprivileged account can delay a fast upgrade but cannot start one.
 9. `x/fastupgrade` changes only the plan height and the voting end time of that proposal. Gov executes it and `x/upgrade` schedules the plan. Its EndBlocker never halts the chain: on an error or a panic it discards its changes and drops the timer, and stock gov decides.
+10. When a gov vote is cast, the voter must be the operator account of an active PoA validator, or must hold positive delegation shares in one. An active validator is `Bonded`, not `Jailed`, and has `Tokens > 0`. On PoA, delegations come only from genesis, the `x/poa` add flow, or a passed gov proposal, so in practice the voters are validators. The `x/poa` `AfterProposalVote` hook enforces this rule, and `app/app.go` must register it as gov's hooks. A rejected vote is reverted.
 
 ## Assets
 
@@ -109,7 +111,7 @@ These must always hold. Verify them in every audit.
 - Staking hooks (`BeforeValidatorModified`, `BeforeValidatorSlashed`) called in wrong order or swallowed silently
 - Edge cases: adding a validator that already has delegations to other validators, removing a validator mid-unbonding
 
-**Key files**: `x/poa/keeper/keeper.go`, `x/poa/keeper/msg_server_add_validator.go`, `x/poa/keeper/msg_server_remove_validator.go`, `x/poa/types/expected_keepers.go`
+**Key files**: `x/poa/keeper/keeper.go`, `x/poa/keeper/hooks.go`, `x/poa/keeper/msg_server_add_validator.go`, `x/poa/keeper/msg_server_remove_validator.go`, `x/poa/types/expected_keepers.go`
 
 **What to check**:
 - `msg.Authority == k.authority` check is present and correct in both handlers
@@ -231,9 +233,8 @@ These must always hold. Verify them in every audit.
 - Governance proposal executing arbitrary module messages (parameter changes, software upgrades, community spend)
 - Parameter changes that put the chain in an unsafe state (e.g., unbonding time to 0, max validators to 0)
 - Delegation of gov authority to an account, for example through a reintroduced `authz` module (removed in v12)
-- POA module exposes `GovKeeper.SubmitProposal` — verify it cannot be abused to self-authorize
 
-**Key files**: Gov module wiring in `app/app.go`, `x/poa/types/expected_keepers.go` (GovKeeper interface)
+**Key files**: Gov module wiring in `app/app.go`, `x/poa/keeper/hooks.go`
 
 **What to check**:
 - Gov module message allowlist is configured (if applicable) to restrict dangerous message types
@@ -246,7 +247,7 @@ These must always hold. Verify them in every audit.
   - A module that sends a msg through the msg router. IBC transfer sends channel v2 `MsgSendPacket` for a `MsgTransfer` whose source is not a v1 channel. No v2 router is set, so this tx must fail: in `MsgSendPacket` validation (`ErrInvalidTimeout` for a zero timeout timestamp), with `ErrCounterpartyNotFound`, or with a panic that baseapp recovers if a counterparty exists for the client
   - A msg that wraps other msgs, such as authz `MsgExec`. No such msg has a handler in v12. If `authz`, ICA host or a similar module returns, both decorators must check the nested msgs
   - A precompile that calls a msg server directly, for example the gov precompile (`0x805`) with `voteWeighted`. No such static precompile is registered in v12 (see "EVM Execution"). Any precompile that is registered later must be checked against both lists
-- POA's GovKeeper interface is minimal and cannot be used to submit arbitrary proposals
+- `app.PoaKeeper.Hooks()` stays wired as `GovKeeper`'s `GovHooks` in `app/app.go`, and `AfterProposalVote` rejects votes from accounts without active bonded stake (`Bonded`, not `Jailed`, positive `Tokens`), either directly as a validator or through a positive-share delegation
 
 ### 9. Fast Upgrades
 
