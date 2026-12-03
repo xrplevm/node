@@ -46,3 +46,5 @@ Read .claude/security/SECURITY_SCOPE.md and .claude/security/THREAT_MODEL.md. Th
 ### Key security invariants
 
 The invariants that must always hold are listed in "Invariants" in `.claude/security/THREAT_MODEL.md`. Verify them in every audit.
+
+`app/ante/blocked_msgs.go` and `x/poa/ante/poa.go` are deny lists; on every dependency bump, classify each new Msg method as blocked or allowed for users.

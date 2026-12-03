@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sdkmath "cosmossdk.io/math"
+	storetypes "cosmossdk.io/store/types"
 	abcitypes "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
@@ -14,6 +15,8 @@ import (
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
+	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
@@ -21,6 +24,7 @@ import (
 	"github.com/cosmos/evm/testutil/keyring"
 	"github.com/stretchr/testify/require"
 	"github.com/xrplevm/node/v12/testutil/integration/exrp/utils"
+	poaante "github.com/xrplevm/node/v12/x/poa/ante"
 	poatypes "github.com/xrplevm/node/v12/x/poa/types"
 )
 
@@ -1305,4 +1309,150 @@ func (s *TestSuite) TestRemoveValidator_ExistingValidator_Tombstoned() {
 			}
 		})
 	}
+}
+
+// Blocked msg tests
+
+func (s *TestSuite) TestBlockedMsgs_UserTx() {
+	// Generate a random account
+	randomAccs := simtypes.RandomAccounts(rand.New(rand.NewSource(time.Now().UnixNano())), 1) //nolint:gosec
+	randomAcc := randomAccs[0]
+
+	valIndex := 0
+	validators := s.Network().GetValidators()
+	valAddr, err := sdktypes.ValAddressFromBech32(validators[valIndex].OperatorAddress)
+	require.NoError(s.T(), err)
+	dstValAddr, err := sdktypes.ValAddressFromBech32(validators[valIndex+1].OperatorAddress)
+	require.NoError(s.T(), err)
+
+	valKey := s.keyring.GetKey(valIndex)
+	require.Equal(s.T(), valAddr, sdktypes.ValAddress(valKey.AccAddr))
+
+	coin := sdktypes.NewCoin(s.Network().GetBondDenom(), sdkmath.OneInt())
+	baseCoin := sdktypes.NewCoin(s.Network().GetBaseDenom(), sdkmath.OneInt())
+
+	createValidatorMsg, err := stakingtypes.NewMsgCreateValidator(
+		valAddr.String(),
+		randomAcc.ConsKey.PubKey(),
+		coin,
+		stakingtypes.Description{
+			Moniker: "test",
+		},
+		stakingtypes.NewCommissionRates(sdkmath.LegacyZeroDec(), sdkmath.LegacyZeroDec(), sdkmath.LegacyZeroDec()),
+		sdkmath.OneInt(),
+	)
+	require.NoError(s.T(), err)
+
+	tt := []struct {
+		name        string
+		msg         sdktypes.Msg
+		expectedErr string
+	}{
+		{
+			name:        "create validator - blocked by poa ante",
+			msg:         createValidatorMsg,
+			expectedErr: poaante.ErrTxTypeNotAllowed.Error(),
+		},
+		{
+			name:        "delegate - blocked by poa ante",
+			msg:         stakingtypes.NewMsgDelegate(valKey.AccAddr.String(), valAddr.String(), coin),
+			expectedErr: poaante.ErrTxTypeNotAllowed.Error(),
+		},
+		{
+			name:        "undelegate - blocked by poa ante",
+			msg:         stakingtypes.NewMsgUndelegate(valKey.AccAddr.String(), valAddr.String(), coin),
+			expectedErr: poaante.ErrTxTypeNotAllowed.Error(),
+		},
+		{
+			name:        "begin redelegate - blocked by poa ante",
+			msg:         stakingtypes.NewMsgBeginRedelegate(valKey.AccAddr.String(), valAddr.String(), dstValAddr.String(), coin),
+			expectedErr: poaante.ErrTxTypeNotAllowed.Error(),
+		},
+		{
+			name:        "cancel unbonding delegation - blocked by poa ante",
+			msg:         stakingtypes.NewMsgCancelUnbondingDelegation(valKey.AccAddr.String(), valAddr.String(), 1, coin),
+			expectedErr: poaante.ErrTxTypeNotAllowed.Error(),
+		},
+		{
+			name:        "fund community pool - blocked by app ante",
+			msg:         distrtypes.NewMsgFundCommunityPool(sdktypes.NewCoins(baseCoin), valKey.AccAddr.String()),
+			expectedErr: "is not allowed in a tx",
+		},
+	}
+
+	for _, tc := range tt {
+		s.Run(tc.name, func() {
+			gas := uint64(1_000_000)
+			res, err := s.factory.CommitCosmosTx(valKey.Priv, factory.CosmosTxArgs{
+				Msgs: []sdktypes.Msg{tc.msg},
+				Gas:  &gas,
+			})
+			// Check if the block was committed even though the tx failed
+			require.NoError(s.T(), err)
+			require.NotEqual(s.T(), uint32(0), res.Code)
+			require.Contains(s.T(), res.Log, tc.expectedErr)
+		})
+	}
+}
+
+func (s *TestSuite) TestBlockedMsgs_GovProposal() {
+	govAddr := sdktypes.AccAddress(address.Module(govtypes.ModuleName))
+	// Use a non-fee denom so gas fees allocated to the community pool during
+	// proposal submission and voting do not affect the exact pool delta check.
+	const denom = "utest"
+	amount := sdktypes.NewCoin(denom, sdkmath.NewInt(1_000_000))
+
+	// Fund the gov module account via bank keeper (gov is a blocked module
+	// account address, so bank MsgSend cannot target it).
+	ctx := s.Network().GetContext()
+	err := s.Network().BankKeeper().MintCoins(ctx, poatypes.ModuleName, sdktypes.NewCoins(amount))
+	require.NoError(s.T(), err)
+	err = s.Network().BankKeeper().SendCoinsFromModuleToModule(ctx, poatypes.ModuleName, govtypes.ModuleName, sdktypes.NewCoins(amount))
+	require.NoError(s.T(), err)
+	cms, ok := ctx.MultiStore().(storetypes.CacheMultiStore)
+	require.True(s.T(), ok)
+	cms.Write()
+	require.NoError(s.T(), s.Network().NextBlock())
+
+	govBalBefore, err := s.Network().GetBankClient().Balance(
+		s.Network().GetContext(),
+		&banktypes.QueryBalanceRequest{Address: govAddr.String(), Denom: denom},
+	)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), amount, *govBalBefore.Balance)
+
+	poolBefore, err := s.Network().GetDistrClient().CommunityPool(
+		s.Network().GetContext(),
+		&distrtypes.QueryCommunityPoolRequest{},
+	)
+	require.NoError(s.T(), err)
+	require.True(s.T(), poolBefore.Pool.AmountOf(denom).IsZero())
+
+	// MsgFundCommunityPool is blocked in user txs (see TestBlockedMsgs_UserTx),
+	// but gov proposals still route and execute it with the gov module account
+	// as signer.
+	msg := distrtypes.NewMsgFundCommunityPool(sdktypes.NewCoins(amount), govAddr.String())
+	proposal, err := utils.SubmitAndAwaitProposalResolution(
+		s.factory,
+		s.Network(),
+		s.keyring.GetKeys(),
+		"fund community pool via gov",
+		msg,
+	)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), govv1.ProposalStatus_PROPOSAL_STATUS_PASSED, proposal.Status, proposal.FailedReason)
+
+	govBalAfter, err := s.Network().GetBankClient().Balance(
+		s.Network().GetContext(),
+		&banktypes.QueryBalanceRequest{Address: govAddr.String(), Denom: denom},
+	)
+	require.NoError(s.T(), err)
+	require.True(s.T(), govBalAfter.Balance.IsZero(), "expected gov balance to be spent, got %s", govBalAfter.Balance)
+
+	poolAfter, err := s.Network().GetDistrClient().CommunityPool(
+		s.Network().GetContext(),
+		&distrtypes.QueryCommunityPoolRequest{},
+	)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), sdkmath.LegacyNewDecFromInt(amount.Amount), poolAfter.Pool.AmountOf(denom))
 }
