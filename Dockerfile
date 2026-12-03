@@ -1,10 +1,38 @@
+# syntax=docker/dockerfile:1
 FROM golang:1.23.8@sha256:ec5612bbd9e96d5b80a8b968cea06a4a9b985fe200ff6da784bf607063273c59 AS base
 USER root
 RUN apt update && \
     apt-get install -y \
         build-essential \
-        ca-certificates
+        ca-certificates \
+        openssh-client
 WORKDIR /app
+
+# Private Go module access via forwarded SSH agents (no key is written to disk).
+# Each private fork gets its own SSH host alias (`github-<name>`) + BuildKit ssh id so
+# multiple GitHub deploy keys can coexist without GitHub authenticating with the wrong key.
+# To add another private fork (for example, EVM):
+#   1. Append it to GOPRIVATE (comma-separated).
+#   2. Add a `Host github-<name>` block with `IdentityAgent /run/ssh-<name>.sock`
+#      and a matching `git config --global url."ssh://git@github-<name>/...".insteadOf`.
+#   3. Add `--mount=type=ssh,id=<name>,target=/run/ssh-<name>.sock,required=true` to `go mod download`.
+ENV GOPRIVATE=github.com/xrplevm/priv-cosmos-sdk
+RUN mkdir -p -m 0700 /root/.ssh && \
+    echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> /root/.ssh/known_hosts && \
+    printf '%s\n' \
+      'Host github-sdk' \
+      '  HostName github.com' \
+      '  User git' \
+      '  IdentityAgent /run/ssh-sdk.sock' \
+      >> /root/.ssh/config && \
+    chmod 600 /root/.ssh/config && \
+    git config --global \
+      url."ssh://git@github-sdk/xrplevm/priv-cosmos-sdk".insteadOf \
+      "https://github.com/xrplevm/priv-cosmos-sdk"
+
+COPY go.mod go.sum ./
+RUN --mount=type=ssh,id=sdk,target=/run/ssh-sdk.sock,required=true go mod download
+
 COPY . .
 
 RUN make install

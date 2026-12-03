@@ -39,6 +39,13 @@ jobs:
           TAG: ${{ github.event.inputs.tag }}
         run: |
           echo "VERSION=${TAG#v}" >> $GITHUB_ENV
+      - id: sdk-ssh
+        name: Configure private SDK access
+        uses: ./.github/actions/private-repo-ssh
+        with:
+          name: sdk
+          repo: github.com/xrplevm/priv-cosmos-sdk
+          ssh-key: ${{ secrets.SDK_FORK_SSH_KEY }}
       # Build and push docker image
       - name: Build docker image
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -52,6 +59,8 @@ jobs:
           tags: |
             peersyst/exrp:${{ github.event.inputs.tag }}
             ${{ fromJSON('["", "peersyst/exrp:latest"]')[github.event.inputs.is_latest_release == 'true'] }}
+          ssh: |
+            sdk=${{ steps.sdk-ssh.outputs.ssh-auth-sock }}
       - name: Publish the Release
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
         with:

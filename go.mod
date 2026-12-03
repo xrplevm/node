@@ -277,10 +277,12 @@ require (
 )
 
 replace (
+	// use private Cosmos-SDK fork for x/evidence
+	cosmossdk.io/x/evidence => github.com/xrplevm/priv-cosmos-sdk/x/evidence v0.2.0-xrplevm.1
 	// use cosmos fork of keyring
 	github.com/99designs/keyring => github.com/cosmos/keyring v1.2.0
-	// use Cosmos-SDK fork to enable Ledger functionality
-	github.com/cosmos/cosmos-sdk => github.com/xrplevm/cosmos-sdk v0.53.6-xrplevm.1
+	// use private Cosmos-SDK fork
+	github.com/cosmos/cosmos-sdk => github.com/xrplevm/priv-cosmos-sdk v0.53.8-xrplevm.2
 	// cosmos evm private fork
 	github.com/cosmos/evm => github.com/xrplevm/evm v0.6.4-xrplevm.2
 	// fix cosmos-sdk store path mismatch
