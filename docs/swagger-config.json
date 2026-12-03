@@ -72,6 +72,7 @@
       "operationIds": { "rename": { "Params": "FeeMarketParams", "BaseFee": "FeeMarketBaseFee" } }
     },
     { "url": "./tmp-swagger-gen/cosmos/evm/erc20/v1/query.swagger.json", "operationIds": { "rename": { "Params": "Erc20Params" } } },
-    { "url": "./tmp-swagger-gen/poa/query.swagger.json", "operationIds": { "rename": { "Params": "PoaParams" } } }
+    { "url": "./tmp-swagger-gen/poa/query.swagger.json", "operationIds": { "rename": { "Params": "PoaParams" } } },
+    { "url": "./tmp-swagger-gen/fastupgrade/query.swagger.json", "operationIds": { "rename": { "Params": "FastUpgradeParams" } } }
   ]
 }

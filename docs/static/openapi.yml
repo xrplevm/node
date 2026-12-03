@@ -52854,6 +52854,151 @@ paths:
                       format: byte
       tags:
         - Query
+  /xrplevm/fastupgrade/params:
+    get:
+      summary: Params queries the parameters of the module.
+      operationId: FastUpgradeParams
+      responses:
+        '200':
+          description: A successful response.
+          schema:
+            type: object
+            properties:
+              params:
+                description: params holds all the parameters of this module.
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                    description: enabled turns the fast path on or off.
+                  timelock_blocks:
+                    type: string
+                    format: uint64
+                    description: >-
+                      timelock_blocks is the number of blocks between the timer
+                      start and the
+
+                      upgrade height.
+                  postpone_blocks:
+                    type: string
+                    format: uint64
+                    description: >-
+                      postpone_blocks is the number of blocks the upgrade height
+                      moves later
+
+                      when another proposal ends in the block of the final
+                      check.
+                  proposers:
+                    type: array
+                    items:
+                      type: string
+                    description: >-
+                      proposers is the list of accounts whose proposals can use
+                      the fast path.
+
+                      With an empty list no proposal can use the fast path.
+                  poll_interval_blocks:
+                    type: string
+                    format: uint64
+                    description: >-
+                      poll_interval_blocks is how often EndBlock scans active
+                      proposals when no
+
+                      timer is running: it polls when block_height %
+                      poll_interval_blocks == 0.
+                  allow_prereleases:
+                    type: boolean
+                    description: >-
+                      allow_prereleases accepts optional -<prerelease> tags
+                      (such as
+
+                      -rc.1 or -beta.1) on plan names so devnet and testnet can
+                      fast-track
+
+                      release candidates. It does not affect the last completed
+                      upgrade.
+            description: >-
+              QueryParamsResponse is the response type for the Query/Params RPC
+              method.
+        default:
+          description: An unexpected error response.
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+              code:
+                type: integer
+                format: int32
+              message:
+                type: string
+              details:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type_url:
+                      type: string
+                    value:
+                      type: string
+                      format: byte
+      tags:
+        - Query
+  /xrplevm/fastupgrade/timer:
+    get:
+      summary: Timer queries the running timer, if any.
+      operationId: Timer
+      responses:
+        '200':
+          description: A successful response.
+          schema:
+            type: object
+            properties:
+              timer:
+                description: >-
+                  timer is the running timer. It is unset when no timer is
+                  running.
+                type: object
+                properties:
+                  proposal_id:
+                    type: string
+                    format: uint64
+                    description: proposal_id is the proposal being fast-tracked.
+                  upgrade_height:
+                    type: string
+                    format: int64
+                    description: >-
+                      upgrade_height is the height the upgrade runs at. The
+                      final check runs at
+
+                      upgrade_height - 1.
+            description: >-
+              QueryTimerResponse is the response type for the Query/Timer RPC
+              method.
+        default:
+          description: An unexpected error response.
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+              code:
+                type: integer
+                format: int32
+              message:
+                type: string
+              details:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type_url:
+                      type: string
+                    value:
+                      type: string
+                      format: byte
+      tags:
+        - Query
 definitions:
   cosmos.auth.v1beta1.AddressBytesToStringResponse:
     type: object
@@ -89767,3 +89912,138 @@ definitions:
         description: params holds all the parameters of this module.
         type: object
     description: QueryParamsResponse is response type for the Query/Params RPC method.
+  fastupgrade.Params:
+    type: object
+    properties:
+      enabled:
+        type: boolean
+        description: enabled turns the fast path on or off.
+      timelock_blocks:
+        type: string
+        format: uint64
+        description: >-
+          timelock_blocks is the number of blocks between the timer start and
+          the
+
+          upgrade height.
+      postpone_blocks:
+        type: string
+        format: uint64
+        description: |-
+          postpone_blocks is the number of blocks the upgrade height moves later
+          when another proposal ends in the block of the final check.
+      proposers:
+        type: array
+        items:
+          type: string
+        description: >-
+          proposers is the list of accounts whose proposals can use the fast
+          path.
+
+          With an empty list no proposal can use the fast path.
+      poll_interval_blocks:
+        type: string
+        format: uint64
+        description: >-
+          poll_interval_blocks is how often EndBlock scans active proposals when
+          no
+
+          timer is running: it polls when block_height % poll_interval_blocks ==
+          0.
+      allow_prereleases:
+        type: boolean
+        description: |-
+          allow_prereleases accepts optional -<prerelease> tags (such as
+          -rc.1 or -beta.1) on plan names so devnet and testnet can fast-track
+          release candidates. It does not affect the last completed upgrade.
+    description: Params defines the fastupgrade module parameters.
+  fastupgrade.QueryParamsResponse:
+    type: object
+    properties:
+      params:
+        description: params holds all the parameters of this module.
+        type: object
+        properties:
+          enabled:
+            type: boolean
+            description: enabled turns the fast path on or off.
+          timelock_blocks:
+            type: string
+            format: uint64
+            description: >-
+              timelock_blocks is the number of blocks between the timer start
+              and the
+
+              upgrade height.
+          postpone_blocks:
+            type: string
+            format: uint64
+            description: >-
+              postpone_blocks is the number of blocks the upgrade height moves
+              later
+
+              when another proposal ends in the block of the final check.
+          proposers:
+            type: array
+            items:
+              type: string
+            description: >-
+              proposers is the list of accounts whose proposals can use the fast
+              path.
+
+              With an empty list no proposal can use the fast path.
+          poll_interval_blocks:
+            type: string
+            format: uint64
+            description: >-
+              poll_interval_blocks is how often EndBlock scans active proposals
+              when no
+
+              timer is running: it polls when block_height %
+              poll_interval_blocks == 0.
+          allow_prereleases:
+            type: boolean
+            description: >-
+              allow_prereleases accepts optional -<prerelease> tags (such as
+
+              -rc.1 or -beta.1) on plan names so devnet and testnet can
+              fast-track
+
+              release candidates. It does not affect the last completed upgrade.
+    description: QueryParamsResponse is the response type for the Query/Params RPC method.
+  fastupgrade.QueryTimerResponse:
+    type: object
+    properties:
+      timer:
+        description: timer is the running timer. It is unset when no timer is running.
+        type: object
+        properties:
+          proposal_id:
+            type: string
+            format: uint64
+            description: proposal_id is the proposal being fast-tracked.
+          upgrade_height:
+            type: string
+            format: int64
+            description: >-
+              upgrade_height is the height the upgrade runs at. The final check
+              runs at
+
+              upgrade_height - 1.
+    description: QueryTimerResponse is the response type for the Query/Timer RPC method.
+  fastupgrade.Timer:
+    type: object
+    properties:
+      proposal_id:
+        type: string
+        format: uint64
+        description: proposal_id is the proposal being fast-tracked.
+      upgrade_height:
+        type: string
+        format: int64
+        description: >-
+          upgrade_height is the height the upgrade runs at. The final check runs
+          at
+
+          upgrade_height - 1.
+    description: Timer is the running timelock of a fast-tracked upgrade proposal.
