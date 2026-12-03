@@ -9,6 +9,7 @@ on:
             - "Makefile"
             - "go.mod"
             - "go.sum"
+            - ".github/actions/private-repo-ssh/**"
             - ".github/workflows/openapi.yml"
     push:
         branches:
@@ -23,6 +24,8 @@ concurrency:
 
 jobs:
     up-to-date:
+        # Skip private-dependent runs for pull requests from forks
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -33,6 +36,15 @@ jobs:
             -   uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
                 with:
                     go-version-file: go.mod
+                    # Do not seed the main cache with private modules readable by fork PRs
+                    cache: ${{ github.event_name == 'pull_request' }}
+            -   name: Configure private SDK access
+                uses: ./.github/actions/private-repo-ssh
+                with:
+                    name: sdk
+                    repo: github.com/xrplevm/priv-cosmos-sdk
+                    ssh-key: ${{ secrets.SDK_FORK_SSH_KEY }}
+                    configure-go: "true"
             # The proto roots of the dependencies have their own buf.lock, and go.sum pins those roots
             -   uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
                 with:
