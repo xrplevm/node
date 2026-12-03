@@ -3,6 +3,7 @@ package integration
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"time"
 
 	sdkmath "cosmossdk.io/math"
@@ -363,7 +364,8 @@ func (s *TestSuite) TestAddValidator_ExistingValidator_Jailed() {
 			)
 			require.NoError(s.T(), err)
 
-			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), s.keyring.GetKeys(), "test", msg)
+			voters := slices.Delete(slices.Clone(s.keyring.GetKeys()), valIndex, valIndex+1)
+			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), voters, "test", msg)
 			require.NoError(s.T(), err)
 
 			require.Equal(s.T(), govv1.ProposalStatus_PROPOSAL_STATUS_FAILED, proposal.Status)
@@ -492,7 +494,8 @@ func (s *TestSuite) TestAddValidator_ExistingValidator_Tombstoned() {
 			)
 			require.NoError(s.T(), err)
 
-			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), s.keyring.GetKeys(), "test", msg)
+			voters := slices.Delete(slices.Clone(s.keyring.GetKeys()), valIndex, valIndex+1)
+			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), voters, "test", msg)
 			require.NoError(s.T(), err)
 
 			require.Equal(s.T(), govv1.ProposalStatus_PROPOSAL_STATUS_FAILED, proposal.Status)
@@ -1023,7 +1026,6 @@ func (s *TestSuite) TestRemoveValidator_ExistingValidator_StatusBonded() {
 		},
 	}
 
-	//nolint:dupl
 	for _, tc := range tt {
 		s.Run(tc.name, func() {
 			if tc.beforeRun != nil {
@@ -1149,7 +1151,8 @@ func (s *TestSuite) TestRemoveValidator_ExistingValidator_Jailed() {
 				sdktypes.AccAddress(valAddr).String(),
 			)
 
-			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), s.keyring.GetKeys(), "test", msg)
+			voters := slices.Delete(slices.Clone(s.keyring.GetKeys()), valIndex, valIndex+1)
+			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), voters, "test", msg)
 			require.NoError(s.T(), err)
 
 			require.Equal(s.T(), govv1.ProposalStatus_PROPOSAL_STATUS_PASSED, proposal.Status)
@@ -1292,7 +1295,8 @@ func (s *TestSuite) TestRemoveValidator_ExistingValidator_Tombstoned() {
 				sdktypes.AccAddress(valAddr).String(),
 			)
 
-			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), s.keyring.GetKeys(), "test", msg)
+			voters := slices.Delete(slices.Clone(s.keyring.GetKeys()), valIndex, valIndex+1)
+			proposal, err := utils.SubmitAndAwaitProposalResolution(s.factory, s.Network(), voters, "test", msg)
 			require.NoError(s.T(), err)
 
 			require.Equal(s.T(), govv1.ProposalStatus_PROPOSAL_STATUS_PASSED, proposal.Status)
@@ -1455,4 +1459,129 @@ func (s *TestSuite) TestBlockedMsgs_GovProposal() {
 	)
 	require.NoError(s.T(), err)
 	require.Equal(s.T(), sdkmath.LegacyNewDecFromInt(amount.Amount), poolAfter.Pool.AmountOf(denom))
+}
+
+func (s *TestSuite) TestGovVote_RequiresStake() {
+	proposer := s.keyring.GetKey(0)
+
+	// Open a proposal targeting validator 3 so keys 0..2 can act as voters in the subtests below.
+	authority := sdktypes.AccAddress(address.Module(govtypes.ModuleName)).String()
+	proposalID, err := utils.SubmitProposal(
+		s.factory,
+		s.Network(),
+		proposer.Priv,
+		"vote eligibility test",
+		poatypes.NewMsgRemoveValidator(authority, s.keyring.GetKey(3).AccAddr.String()),
+	)
+	require.NoError(s.T(), err)
+
+	assertVoteRejected := func(voter keyring.Key) {
+		// Pass explicit gas to skip Simulate gas estimation so the tx reaches DeliverTx
+		// and returns the ABCI poa error.
+		gas := uint64(1_000_000)
+		res, err := s.factory.CommitCosmosTx(voter.Priv, factory.CosmosTxArgs{
+			Msgs: []sdktypes.Msg{govv1.NewMsgVote(voter.AccAddr, proposalID, govv1.OptionYes, "")},
+			Gas:  &gas,
+		})
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), poatypes.ModuleName, res.Codespace)
+		require.Equal(s.T(), poatypes.ErrVoterHasNoStake.ABCICode(), res.Code)
+		require.Contains(s.T(), res.Log, poatypes.ErrVoterHasNoStake.Error())
+
+		// x/gov writes the vote before calling AfterProposalVote, so verify BaseApp rolled it back.
+		_, err = s.Network().GetGovClient().Vote(
+			s.Network().GetContext(),
+			&govv1.QueryVoteRequest{ProposalId: proposalID, Voter: voter.AccAddr.String()},
+		)
+		require.Error(s.T(), err)
+		require.Contains(s.T(), err.Error(), "not found")
+	}
+
+	assertVoteAccepted := func(voter keyring.Key) {
+		valRes, err := utils.VoteOnProposal(s.factory, voter.Priv, proposalID, govv1.OptionYes)
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), uint32(0), valRes.Code, valRes.Log)
+
+		voteRes, err := s.Network().GetGovClient().Vote(
+			s.Network().GetContext(),
+			&govv1.QueryVoteRequest{ProposalId: proposalID, Voter: voter.AccAddr.String()},
+		)
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), voter.AccAddr.String(), voteRes.Vote.Voter)
+	}
+
+	s.Run("unstaked EOA is rejected", func() {
+		nonValidator := keyring.NewKey()
+		fundAmount := sdktypes.NewCoins(sdktypes.NewCoin(s.Network().GetBaseDenom(), sdkmath.NewInt(1_000_000_000_000_000_000)))
+		sendRes, err := s.factory.CommitCosmosTx(proposer.Priv, factory.CosmosTxArgs{
+			Msgs: []sdktypes.Msg{banktypes.NewMsgSend(proposer.AccAddr, nonValidator.AccAddr, fundAmount)},
+		})
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), uint32(0), sendRes.Code, sendRes.Log)
+
+		assertVoteRejected(nonValidator)
+	})
+
+	s.Run("downtime-jailed validator is rejected until unjailed and re-bonded", func() {
+		valIndex := 1
+		valKey := s.keyring.GetKey(valIndex)
+		valAddr := sdktypes.ValAddress(valKey.AccAddr)
+
+		// Miss enough blocks to trigger downtime jailing. Slashing is 0%, so the validator
+		// keeps positive tokens while Jailed=true and Status=Unbonding.
+		valSet := s.Network().GetValidatorSet()
+		require.NoError(
+			s.T(),
+			s.Network().NextNBlocksWithValidatorFlags(
+				slashingtypes.DefaultSignedBlocksWindow,
+				utils.NewValidatorFlags(
+					len(valSet.Validators),
+					utils.NewValidatorFlagOverride(valIndex, cmtproto.BlockIDFlagAbsent),
+				),
+			),
+		)
+		jailedVal, err := s.Network().GetStakingClient().Validator(
+			s.Network().GetContext(),
+			&stakingtypes.QueryValidatorRequest{ValidatorAddr: valAddr.String()},
+		)
+		require.NoError(s.T(), err)
+		require.True(s.T(), jailedVal.Validator.Jailed)
+		require.Equal(s.T(), stakingtypes.Unbonding, jailedVal.Validator.Status)
+		require.True(s.T(), jailedVal.Validator.Tokens.IsPositive())
+
+		assertVoteRejected(valKey)
+
+		// Wait out the jail duration and unjail; staking EndBlocker re-bonds the validator in that block.
+		require.NoError(s.T(), s.Network().NextBlockAfter(slashingtypes.DefaultDowntimeJailDuration+time.Second))
+		unjailRes, err := s.factory.CommitCosmosTx(valKey.Priv, factory.CosmosTxArgs{
+			Msgs: []sdktypes.Msg{slashingtypes.NewMsgUnjail(valAddr.String())},
+		})
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), uint32(0), unjailRes.Code, unjailRes.Log)
+
+		unjailedVal, err := s.Network().GetStakingClient().Validator(
+			s.Network().GetContext(),
+			&stakingtypes.QueryValidatorRequest{ValidatorAddr: valAddr.String()},
+		)
+		require.NoError(s.T(), err)
+		require.False(s.T(), unjailedVal.Validator.Jailed)
+		require.Equal(s.T(), stakingtypes.Bonded, unjailedVal.Validator.Status)
+
+		assertVoteAccepted(valKey)
+	})
+
+	s.Run("self-removed validator is rejected immediately", func() {
+		removedKey := s.keyring.GetKey(2)
+		rmRes, err := s.factory.CommitCosmosTx(removedKey.Priv, factory.CosmosTxArgs{
+			Msgs: []sdktypes.Msg{poatypes.NewMsgSelfRemoveValidator(removedKey.AccAddr.String())},
+		})
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), uint32(0), rmRes.Code, rmRes.Log)
+
+		assertVoteRejected(removedKey)
+	})
+
+	s.Run("bonded validator is accepted", func() {
+		assertVoteAccepted(proposer)
+	})
 }
