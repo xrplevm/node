@@ -129,6 +129,7 @@ func TestNew_RoutedMsgsClassified(t *testing.T) {
 		"/cosmos.staking.v1beta1.MsgUpdateParams":            {},
 		"/cosmos.upgrade.v1beta1.MsgCancelUpgrade":           {},
 		"/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade":         {},
+		"/fastupgrade.MsgUpdateParams":                       {},
 		"/ibc.applications.transfer.v1.MsgUpdateParams":      {},
 		"/ibc.core.client.v1.MsgIBCSoftwareUpgrade":          {},
 		"/ibc.core.client.v1.MsgRecoverClient":               {},
