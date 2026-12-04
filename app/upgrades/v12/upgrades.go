@@ -2,13 +2,11 @@ package v12
 
 import (
 	"context"
-	"slices"
 
 	storetypes "cosmossdk.io/store/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	evmtypes "github.com/cosmos/evm/x/vm/types"
 
 	fastupgradetypes "github.com/xrplevm/node/v12/x/fastupgrade/types"
 )
@@ -16,7 +14,6 @@ import (
 func CreateUpgradeHandler(
 	mm *module.Manager,
 	configurator module.Configurator,
-	evmKeeper EvmKeeper,
 	keys map[string]*storetypes.KVStoreKey,
 	fastUpgradeKeeper FastUpgradeKeeper,
 ) upgradetypes.UpgradeHandler {
@@ -37,10 +34,6 @@ func CreateUpgradeHandler(
 			return nil, err
 		}
 
-		if err := disableGovPrecompile(ctx, evmKeeper); err != nil {
-			return nil, err
-		}
-
 		// RunMigrations initialized x/fastupgrade with its disabled defaults.
 		// Enable it for the proposals of FastUpgradeProposer, with the same
 		// validation as MsgUpdateParams.
@@ -54,14 +47,6 @@ func CreateUpgradeHandler(
 
 		return vm, nil
 	}
-}
-
-func disableGovPrecompile(ctx sdk.Context, evmKeeper EvmKeeper) error {
-	params := evmKeeper.GetParams(ctx)
-	params.ActiveStaticPrecompiles = slices.DeleteFunc(params.ActiveStaticPrecompiles, func(addr string) bool {
-		return addr == evmtypes.GovPrecompileAddress
-	})
-	return evmKeeper.SetParams(ctx, params)
 }
 
 // deleteAllStoreKeys deletes every key of the store and returns how many it
