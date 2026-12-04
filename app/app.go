@@ -415,12 +415,9 @@ func New(
 		govConfig,
 		authAddress,
 	)
-	govRouter := govv1beta1.NewRouter()
-	// ParameterChangeProposal is not routed: x/params was removed in v12. It only
-	// decodes so that historical txs and gov proposals stay readable (app/encoding.go).
-	govRouter.AddRoute(govtypes.RouterKey, govv1beta1.ProposalHandler)
-	// Set legacy router for backwards compatibility with gov v1beta1
-	govKeeper.SetLegacyRouter(govRouter)
+	// Legacy content proposals have no handler. An empty sealed router makes
+	// them fail with a regular error.
+	govKeeper.SetLegacyRouter(govv1beta1.NewRouter())
 
 	app.GovKeeper = *govKeeper.SetHooks(
 		govtypes.NewMultiGovHooks(),
@@ -474,6 +471,7 @@ func New(
 		DisplayDenom:  Denom,
 		Decimals:      18,
 	})
+	SetOsakaTime(evmChainID)
 
 	// ERC20 Keeper
 	app.Erc20Keeper = erc20keeper.NewKeeper(
@@ -850,7 +848,7 @@ func (app *App) BlockedModuleAccountAddrs() map[string]bool {
 	}
 
 	blockedPrecompilesHex := evmtypes.AvailableStaticPrecompiles
-	for _, addr := range vm.PrecompiledAddressesPrague {
+	for _, addr := range vm.PrecompiledAddressesOsaka {
 		blockedPrecompilesHex = append(blockedPrecompilesHex, addr.Hex())
 	}
 
