@@ -28,7 +28,7 @@ func TestSetOsakaTime(t *testing.T) {
 		{
 			name:       "devnet",
 			evmChainID: 1449900,
-			expected:   0,
+			expected:   uint64(time.Date(2026, time.December, 7, 10, 42, 56, 0, time.UTC).Unix()), //nolint:gosec // G115
 		},
 		{
 			name:       "testnet",

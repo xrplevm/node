@@ -129,6 +129,10 @@ func (s *TestSuite) TestOsaka_ActivationTime() {
 		chainID string
 	}{
 		{
+			name:    "devnet",
+			chainID: "xrplevm_1449900-1",
+		},
+		{
 			name:    "testnet",
 			chainID: "xrplevm_1449000-1",
 		},

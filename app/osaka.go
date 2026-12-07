@@ -15,7 +15,7 @@ const (
 // Unix timestamp (in seconds) of its v11.5.0 upgrade block, when Osaka
 // activated on-chain. Unlisted networks run Osaka from genesis (timestamp 0).
 var osakaTimeByChainID = map[uint64]uint64{
-	devnetEVMChainID:  0,
+	devnetEVMChainID:  1796640176, // 2026-12-07 10:42:56 UTC (v11.5.0 upgrade, height 4697450)
 	testnetEVMChainID: 1795608976, // 2026-11-25 12:16:16 UTC (v11.5.0 upgrade, height 9693400)
 	mainnetEVMChainID: 1796048066, // 2026-11-30 14:14:26 UTC (v11.5.0 upgrade, height 8844600)
 }
