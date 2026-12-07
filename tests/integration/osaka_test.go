@@ -15,6 +15,7 @@ import (
 	evmtypes "github.com/cosmos/evm/x/vm/types"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	ethparams "github.com/ethereum/go-ethereum/params"
 	"github.com/stretchr/testify/require"
 	"github.com/xrplevm/node/v12/app"
 	exrpcommon "github.com/xrplevm/node/v12/testutil/integration/exrp/common"
@@ -52,8 +53,49 @@ func (s *TestSuite) TestOsaka_Opcode() {
 	require.Empty(t, txRes.VmError)
 }
 
-// The app blocks the Osaka precompile addresses, so 0x...0100 cannot receive
-// funds.
+// The precompiles have the Osaka prices.
+func (s *TestSuite) TestOsaka_PrecompilePrices() {
+	tt := []struct {
+		name    string
+		address common.Address
+		price   uint64
+	}{
+		{
+			name:    "MODEXP minimum (EIP-7883)",
+			address: common.BytesToAddress([]byte{0x05}),
+			price:   500,
+		},
+		{
+			name:    "P256VERIFY (EIP-7951)",
+			address: common.BytesToAddress([]byte{0x01, 0x00}),
+			price:   6900,
+		},
+	}
+
+	for _, tc := range tt {
+		s.Run(tc.name, func() {
+			t := s.T()
+			callWithGas := func(gas uint64) string {
+				args, err := json.Marshal(evmtypes.TransactionArgs{To: &tc.address, Gas: (*hexutil.Uint64)(&gas)})
+				require.NoError(t, err)
+				res, err := s.network.GetEvmClient().EthCall(
+					s.network.GetContext(),
+					&evmtypes.EthCallRequest{Args: args, GasCap: 25_000_000},
+				)
+				require.NoError(t, err)
+				return res.VmError
+			}
+
+			// A call without input needs exactly the transaction gas and the price.
+			require.Empty(t, callWithGas(ethparams.TxGas+tc.price))
+			require.Contains(t, callWithGas(ethparams.TxGas+tc.price-1), "out of gas")
+		})
+	}
+}
+
+// P256VERIFY is an Ethereum precompile since Osaka and no longer an EVM
+// extension. The app blocks the Osaka precompile addresses, so its address
+// still cannot receive funds.
 func (s *TestSuite) TestOsaka_P256BlockedRecipient() {
 	t := s.T()
 	sender := s.keyring.GetKey(0)

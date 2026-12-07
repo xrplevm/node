@@ -282,7 +282,6 @@ replace (
 	github.com/99designs/keyring => github.com/cosmos/keyring v1.2.0
 	// use private Cosmos-SDK fork
 	github.com/cosmos/cosmos-sdk => github.com/xrplevm/priv-cosmos-sdk v0.53.8-xrplevm.2
-	// cosmos evm private fork
 	github.com/cosmos/evm => github.com/xrplevm/evm v0.6.6-xrplevm.3
 	// fix cosmos-sdk store path mismatch
 	// github.com/cosmos/cosmos-sdk/store => cosmossdk.io/store v1.1.2
