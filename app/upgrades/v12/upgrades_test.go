@@ -68,7 +68,7 @@ func TestCreateUpgradeHandler(t *testing.T) {
 	require.Equal(t,
 		fastupgradetypes.Params{
 			Enabled:            true,
-			TimelockBlocks:     150,
+			TimelockBlocks:     325,
 			PostponeBlocks:     10,
 			Proposers:          []string{FastUpgradeProposer},
 			PollIntervalBlocks: 50,

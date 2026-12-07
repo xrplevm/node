@@ -2,7 +2,7 @@
 
 Fast-tracks single-message software upgrades once gov's own tally would pass. This README contains the full operator contract.
 
-The v12.0.0 upgrade enables the module with `timelock_blocks` 150, `postpone_blocks` 10, `poll_interval_blocks` 50, and one entry in `proposers`: `ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8`, the account that submits the upgrade proposals on mainnet and testnet. A generic genesis has it disabled, with an empty `proposers` list: gov must also add a proposer before the fast path can start. An exported genesis keeps the exported params, including `enabled`, but holds no timer and no completed-upgrade markers. Neither chain can start the fast path until x/upgrade completes a real upgrade on it.
+The v12.0.0 upgrade enables the module with `timelock_blocks` 325, `postpone_blocks` 10, `poll_interval_blocks` 50, and one entry in `proposers`: `ethm1z4f0lx5t3mwxq9799nlefpz7v0s0t0eed7w3w8`, the account that submits the upgrade proposals on mainnet and testnet. A generic genesis has it disabled, with an empty `proposers` list: gov must also add a proposer before the fast path can start. An exported genesis keeps the exported params, including `enabled`, but holds no timer and no completed-upgrade markers. Neither chain can start the fast path until x/upgrade completes a real upgrade on it.
 
 ## What qualifies
 
@@ -31,7 +31,7 @@ Set the plan height as for a stock governance upgrade, after the proposal's voti
 ## Queries and transactions
 
 ```bash
-exrpd q fastupgrade params -o json   # {"params":{"enabled":true,"timelock_blocks":"150","postpone_blocks":"10","proposers":["ethm1..."],"poll_interval_blocks":"50"}}
+exrpd q fastupgrade params -o json   # {"params":{"enabled":true,"timelock_blocks":"325","postpone_blocks":"10","proposers":["ethm1..."],"poll_interval_blocks":"50"}}
 exrpd q fastupgrade timer -o json    # {} with no timer, else {"timer":{"proposal_id":"N","upgrade_height":"H"}}
 ```
 
@@ -44,7 +44,7 @@ Only gov can change params, through a `MsgUpdateParams` proposal. The module has
   "messages": [{
     "@type": "/fastupgrade.MsgUpdateParams",
     "authority": "<gov module address>",
-    "params": {"enabled": true, "timelock_blocks": "150", "postpone_blocks": "10", "proposers": ["<proposer address>"], "poll_interval_blocks": "50", "allow_prereleases": false}
+    "params": {"enabled": true, "timelock_blocks": "325", "postpone_blocks": "10", "proposers": ["<proposer address>"], "poll_interval_blocks": "50", "allow_prereleases": false}
   }],
   "deposit": "<deposit>",
   "title": "Update fastupgrade params",

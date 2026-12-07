@@ -1006,7 +1006,7 @@ func TestKeeper_EndBlock_Polling(t *testing.T) {
 		first := f.proposeUpgrade()
 		timer := f.startTimer(first)
 
-		f.advanceTo(150) // next poll block, still before H-1 (249)
+		f.advanceTo(150) // next poll block, still before H-1 (424)
 		second := f.propose(f.upgradeMsg("v1.2.0"))
 		f.votes(second, numValidators, yes())
 		f.endBlock()
@@ -1131,7 +1131,7 @@ func TestKeeper_EndBlock_ExpeditedConvertedToRegularDuringTimer(t *testing.T) {
 	f.endBlock()
 	second, ok := f.timer()
 	require.True(t, ok)
-	require.Equal(t, int64(150)+150, second.UpgradeHeight)
+	require.Equal(t, 150+int64(types.DefaultTimelockBlocks), second.UpgradeHeight)
 
 	// The new H-1, the final check.
 	f.advanceTo(second.UpgradeHeight - 1)

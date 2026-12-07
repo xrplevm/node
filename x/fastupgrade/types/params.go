@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	DefaultTimelockBlocks uint64 = 150
+	DefaultTimelockBlocks uint64 = 325
 	MinTimelockBlocks     uint64 = 2
 	MaxTimelockBlocks     uint64 = 100000
 
