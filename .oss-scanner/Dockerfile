@@ -1,7 +1,7 @@
 # Build environment for Anthropic OSS Scanner. Network access exists only while this image builds.
 # The scanner uses the repository root as the build context. Exclusions come from
 # .oss-scanner/Dockerfile.dockerignore, not from the root .dockerignore.
-FROM golang:1.23.8@sha256:ec5612bbd9e96d5b80a8b968cea06a4a9b985fe200ff6da784bf607063273c59
+FROM golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62
 
 ENV DEBIAN_FRONTEND=noninteractive \
     GOWORK=off \

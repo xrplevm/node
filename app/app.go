@@ -441,16 +441,16 @@ func New(
 		tkeys[feemarkettypes.TransientKey],
 	)
 	// EVM Keeper
-	// Only the Ethereum native precompiles and the ones in use on the live
-	// networks (P256, Bech32, Bank) are registered. The staking, distribution,
+	// Only the Ethereum native Osaka precompiles (including P256VERIFY at 0x100)
+	// and the Cosmos static precompiles in use on the live networks (Bech32, Bank)
+	// are registered. The staking, distribution,
 	// ICS20, gov and slashing precompiles call Cosmos keepers and msg servers
 	// directly and skip the ante handlers. With staking, that would bypass x/poa,
 	// which owns the validator set. If the address of an unregistered precompile
 	// is activated in the EVM params, the EVM panics on any call to it. baseapp
 	// recovers the panic and the tx fails with ErrPanic.
 	staticPrecompiles := precompiletypes.NewStaticPrecompiles().
-		WithPraguePrecompiles().
-		WithP256Precompile().
+		WithOsakaPrecompiles().
 		WithBech32Precompile().
 		WithBankPrecompile(app.BankKeeper, &app.Erc20Keeper)
 

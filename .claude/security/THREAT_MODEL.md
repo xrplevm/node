@@ -137,7 +137,7 @@ These must always hold. Verify them in every audit.
 **What to check**:
 - EVM module is wired with correct ante handlers
 - Custom precompiles (if any) are registered correctly
-- Only the Ethereum native, P256, Bech32 and Bank precompiles are registered as static precompiles (`app/app.go`). The staking, distribution, ICS20, gov and slashing precompiles are not. If the address of an unregistered precompile is activated in the EVM params, the EVM panics on any call to it. baseapp recovers the panic and the tx fails with `ErrPanic`. No registered static precompile may call a Cosmos msg server. This rule does not cover the dynamic erc20 token precompiles, which send coins through the bank msg server
+- Only the Ethereum native Osaka (including P256), Bech32 and Bank precompiles are registered as static precompiles (`app/app.go`). The staking, distribution, ICS20, gov and slashing precompiles are not. If the address of an unregistered precompile is activated in the EVM params, the EVM panics on any call to it. baseapp recovers the panic and the tx fails with `ErrPanic`. No registered static precompile may call a Cosmos msg server. This rule does not cover the dynamic erc20 token precompiles, which send coins through the bank msg server
 - Gas limit configurations are sane
 
 ### 4. IBC (Inter-Blockchain Communication)

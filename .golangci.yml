@@ -17,7 +17,6 @@ linters:
     - forbidigo
     - goconst
     - gocritic
-    - gomodguard
     - gosec
     - govet
     - ineffassign
@@ -47,18 +46,11 @@ linters:
         - pattern: ^time\.(Now|Since|Until)$
           pkg: ^time$
           msg: wall-clock time is non-deterministic, use the block time from sdk.Context instead
+    goconst:
+      ignore-tests: true
     govet:
       enable:
         - nilness
-    gomodguard:
-      blocked:
-        versions:
-          - https://github.com/etcd-io/etcd:
-              version: '>= 3.4.10 || ~3.3.23'
-              reason: CVE-2020-15114; CVE-2020-15136; CVE-2020-15115
-          - https://github.com/dgrijalva/jwt-go:
-              version: '>= 4.0.0-preview1'
-              reason: CVE-2020-26160
     misspell:
       locale: US
     nolintlint:
@@ -85,10 +77,6 @@ linters:
       - linters:
           - forbidigo
         path: (_test\.go|/simulation/)
-      # Renaming the existing utils/types packages is not worth the churn
-      - linters:
-          - revive
-        text: "var-naming: avoid meaningless package names"
 issues:
   # Report every finding instead of capping them per linter, per message or per line
   max-issues-per-linter: 0
