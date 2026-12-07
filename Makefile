@@ -22,6 +22,8 @@ DOCKER := $(shell which docker)
 DOCKER_BUF := $(DOCKER) run --rm -v $(CURDIR):/workspace --workdir /workspace bufbuild/buf:1.0.0-rc8
 BUILDDIR ?= $(CURDIR)/build
 export GO111MODULE = on
+GO_TOOLCHAIN := go$(shell awk '/^go /{print $$2}' go.mod)
+export GOTOOLCHAIN := $(GO_TOOLCHAIN)
 ROCKSDB_VERSION = "9.8.4"
 
 
@@ -99,10 +101,18 @@ endif
 
 all: install lint
 
-install: go.sum
+check-go-version:
+	@test "$(GO_TOOLCHAIN)" != "go" || (echo "go directive missing in go.mod" >&2 && exit 1)
+	@got=$$(go env GOVERSION); \
+	if [ "$$got" != "$(GO_TOOLCHAIN)" ]; then \
+		echo "Go version mismatch: expected $(GO_TOOLCHAIN), got $$got" >&2; \
+		exit 1; \
+	fi
+
+install: check-go-version go.sum
 	go install -mod=readonly $(BUILD_FLAGS) ./cmd/exrpd
 
-build:
+build: check-go-version
 	go build $(BUILD_FLAGS) -o ./bin/exrpd ./cmd/exrpd
 
 build-rocksdb:
@@ -262,4 +272,4 @@ proto-update-deps:
 	@echo "Updating Protobuf dependencies"
 	$(DOCKER) run --rm $(protoUser) -v $(CURDIR)/proto:/workspace --workdir /workspace $(protoImageName) buf mod update
 
-.PHONY: bump-module proto-all proto-gen proto-swagger-gen proto-format proto-lint proto-check-breaking proto-update-deps
+.PHONY: check-go-version bump-module proto-all proto-gen proto-swagger-gen proto-format proto-lint proto-check-breaking proto-update-deps

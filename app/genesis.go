@@ -50,11 +50,11 @@ func NewEVMGenesisState() *evmtypes.GenesisState {
 	return evmGenState
 }
 
-// activeStaticPrecompiles returns the precompiles that are active on mainnet
-// and testnet after v12.
+// activeStaticPrecompiles returns the Cosmos static precompiles that are active
+// on mainnet and testnet after v12. P256VERIFY (0x100) is always active as part
+// of the Ethereum native Osaka precompile set.
 func activeStaticPrecompiles() []string {
 	return []string{
-		evmtypes.P256PrecompileAddress,
 		evmtypes.Bech32PrecompileAddress,
 		evmtypes.BankPrecompileAddress,
 	}

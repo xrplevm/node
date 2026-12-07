@@ -16,7 +16,7 @@ func TestKeeper_ExportGenesis(t *testing.T) {
 	gs, err := f.k.ExportGenesis(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, &types.GenesisState{Params: types.Params{
-		Enabled: true, TimelockBlocks: 150, PostponeBlocks: 10,
+		Enabled: true, TimelockBlocks: 325, PostponeBlocks: 10,
 		Proposers: []string{f.other.String()}, PollIntervalBlocks: 50,
 	}}, gs)
 }

@@ -491,7 +491,6 @@ func updateConsensusState(logger log.Logger, appOpts servertypes.AppOptions, app
 			// logger.Info("Commit signature", "idx", idx, "address", fmt.Sprintf("%X", validatorAddress), "commitSig", commitSig)
 			if validatorAddress.String() == args.replacedConsensusAddress {
 				logger.Info("Found validator to replace", "idx", idx, "consensus_address", fmt.Sprintf("%X", validatorAddress))
-				//nolint:gosec
 				vote = lastCommit.GetVote(int32(idx))
 				sigIndex = idx
 				break
@@ -522,7 +521,6 @@ func updateConsensusState(logger log.Logger, appOpts servertypes.AppOptions, app
 			if commitSig.BlockIDFlag == tmtypes.BlockIDFlagAbsent {
 				continue
 			}
-			//nolint:gosec
 			vote = lastCommit.GetVote(int32(idx))
 			break
 		}

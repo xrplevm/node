@@ -22,6 +22,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	"github.com/cosmos/cosmos-sdk/client/flags"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
+	"github.com/cosmos/cosmos-sdk/types/module"
+	moduletestutil "github.com/cosmos/cosmos-sdk/types/module/testutil"
 	simulationtypes "github.com/cosmos/cosmos-sdk/types/simulation"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/cosmos/cosmos-sdk/x/simulation"
@@ -124,6 +126,32 @@ func simAppStateFn(bApp *app.App) simulationtypes.AppStateFn {
 	)
 }
 
+// simOperations mirrors simtestutil.BuildSimulationOperations
+// (cosmos-sdk/testutil/sims/simulation_helpers.go), except it leaves
+// simState.LegacyProposalContents unset. The app uses an empty legacy gov router,
+// so legacy content proposals always fail with ErrNoProposalHandlerExists.
+func simOperations(bApp *app.App, config simulationtypes.Config) []simulationtypes.WeightedOperation {
+	simState := module.SimulationState{
+		AppParams: make(simulationtypes.AppParams),
+		Cdc:       bApp.AppCodec(),
+		TxConfig:  moduletestutil.MakeTestTxConfig(),
+		BondDenom: sdk.DefaultBondDenom,
+	}
+
+	if config.ParamsFile != "" {
+		bz, err := os.ReadFile(config.ParamsFile)
+		if err != nil {
+			panic(err)
+		}
+		if err := json.Unmarshal(bz, &simState.AppParams); err != nil {
+			panic(err)
+		}
+	}
+
+	simState.ProposalMsgs = bApp.SimulationManager().GetProposalMsgs(simState)
+	return bApp.SimulationManager().WeightedOperations(simState)
+}
+
 // BenchmarkSimulation run the chain simulation
 // Running using starport command:
 // `ignite chain simulate -v --numBlocks 200 --blockSize 50`
@@ -166,7 +194,7 @@ func BenchmarkSimulation(b *testing.B) {
 		bApp.BaseApp,
 		simAppStateFn(bApp),
 		RandomAccounts,
-		simtestutil.SimulationOperations(bApp, bApp.AppCodec(), config),
+		simOperations(bApp, config),
 		bApp.ModuleAccountAddrs(),
 		config,
 		bApp.AppCodec(),
@@ -218,7 +246,7 @@ func TestFullAppSimulation(t *testing.T) {
 		bApp.BaseApp,
 		simAppStateFn(bApp),
 		RandomAccounts,
-		simtestutil.SimulationOperations(bApp, bApp.AppCodec(), config),
+		simOperations(bApp, config),
 		bApp.ModuleAccountAddrs(),
 		config,
 		bApp.AppCodec(),

@@ -7,13 +7,14 @@ import (
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	paramproposal "github.com/cosmos/cosmos-sdk/x/params/types/proposal"
+	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	"github.com/cosmos/evm/testutil/integration/base/factory"
 	"github.com/stretchr/testify/require"
 )
 
-// x/params was removed in v12, but ParameterChangeProposal still decodes so
-// that historical txs and gov proposals stay readable. The legacy gov router
-// has no params route, so gov must reject this content at submission. A tx that
+// x/params was removed in v12 and the legacy gov router is empty since v11.5.0,
+// so no legacy content proposal has a handler. ParameterChangeProposal still
+// decodes so that historical txs and gov proposals stay readable. A tx that
 // fails to decode fails with ErrTxDecode, so the expected errors below also
 // prove that the proposals decoded.
 func (s *TestSuite) TestParameterChangeProposal_NotRouted() {
@@ -45,7 +46,10 @@ func (s *TestSuite) TestParameterChangeProposal_NotRouted() {
 		return p
 	}
 
-	// Before v12, gov accepted this target: its subspace had registered keys.
+	paramsRes, err := s.Network().GetSlashingClient().Params(s.Network().GetContext(), &slashingtypes.QueryParamsRequest{})
+	require.NoError(s.T(), err)
+
+	// Legacy content proposals have no handler; v1 message proposals replace them.
 	tt := []struct {
 		name          string
 		msg           sdktypes.Msg
@@ -56,11 +60,18 @@ func (s *TestSuite) TestParameterChangeProposal_NotRouted() {
 			msg:           proposal(paramChange("transfer", "SendEnabled", "false")),
 			expectedError: govtypes.ErrNoProposalHandlerExists,
 		},
-		// Control: the gov route of the legacy router still works, so the
-		// rejection above comes from the missing params route.
 		{
-			name: "gov proposal - legacy text",
-			msg:  proposal(legacyContent(govv1beta1.NewTextProposal("test", "test"))),
+			name:          "gov proposal - legacy text",
+			msg:           proposal(legacyContent(govv1beta1.NewTextProposal("test", "test"))),
+			expectedError: govtypes.ErrNoProposalHandlerExists,
+		},
+		// Control: a v1 message proposal still submits cleanly.
+		{
+			name: "gov proposal - message update params",
+			msg: proposal(&slashingtypes.MsgUpdateParams{
+				Authority: authority,
+				Params:    paramsRes.Params,
+			}),
 		},
 	}
 

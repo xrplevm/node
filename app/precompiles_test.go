@@ -17,9 +17,8 @@ func TestNew_RegisteredStaticPrecompiles(t *testing.T) {
 	exrpApp := sharedTestApp()
 
 	// The static precompiles that app.New registers in the EVM keeper, next to
-	// the Ethereum native ones.
+	// the Ethereum native Osaka ones (which include P256VERIFY at 0x100).
 	registered := []string{
-		evmtypes.P256PrecompileAddress,
 		evmtypes.Bech32PrecompileAddress,
 		evmtypes.BankPrecompileAddress,
 	}
@@ -46,9 +45,9 @@ func TestNew_RegisteredStaticPrecompiles(t *testing.T) {
 		})
 	}
 
-	// The Ethereum native precompiles are always active, so each one must be
-	// registered. If one is missing, every call to it panics.
-	for _, address := range vm.PrecompiledAddressesPrague {
+	// The Ethereum native Osaka precompiles are always active, so each one must
+	// be registered. If one is missing, every call to it panics.
+	for _, address := range vm.PrecompiledAddressesOsaka {
 		t.Run(address.Hex(), func(t *testing.T) {
 			_, found, err := exrpApp.EvmKeeper.GetStaticPrecompileInstance(&evmtypes.Params{}, address)
 			require.NoError(t, err)

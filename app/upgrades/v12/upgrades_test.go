@@ -16,7 +16,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/module"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
-	evmtypes "github.com/cosmos/evm/x/vm/types"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
@@ -32,18 +31,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-var _ EvmKeeper = (*mockEvmKeeper)(nil)
-
-type mockEvmKeeper struct {
-	params evmtypes.Params
-}
-
-func (m *mockEvmKeeper) GetParams(sdk.Context) evmtypes.Params { return m.params }
-func (m *mockEvmKeeper) SetParams(_ sdk.Context, params evmtypes.Params) error {
-	m.params = params
-	return nil
-}
-
 func TestCreateUpgradeHandler(t *testing.T) {
 	// Seed retired stores and mount the new fastupgrade store.
 	storeNames := append(slices.Clone(RetiredStoreKeys), fastupgradetypes.StoreKey)
@@ -57,13 +44,6 @@ func TestCreateUpgradeHandler(t *testing.T) {
 	// Build keepers and module manager.
 	cdc := codec.NewProtoCodec(codectypes.NewInterfaceRegistry())
 	configurator := module.NewConfigurator(cdc, grpc.NewServer(), grpc.NewServer())
-	evmKeeper := &mockEvmKeeper{params: evmtypes.Params{
-		ActiveStaticPrecompiles: []string{
-			evmtypes.Bech32PrecompileAddress,
-			evmtypes.GovPrecompileAddress,
-			evmtypes.BankPrecompileAddress,
-		},
-	}}
 	fastUpgradeKeeper := fastupgradekeeper.NewKeeper(
 		cdc,
 		runtime.NewKVStoreService(keys[fastupgradetypes.StoreKey]),
@@ -74,7 +54,7 @@ func TestCreateUpgradeHandler(t *testing.T) {
 	mm := module.NewManager(fastupgrade.NewAppModule(fastUpgradeKeeper))
 
 	// Run the v12 upgrade handler.
-	vm, err := CreateUpgradeHandler(mm, configurator, evmKeeper, keys, fastUpgradeKeeper)(
+	vm, err := CreateUpgradeHandler(mm, configurator, keys, fastUpgradeKeeper)(
 		ctx,
 		upgradetypes.Plan{Name: UpgradeName},
 		module.VersionMap{},
@@ -82,19 +62,13 @@ func TestCreateUpgradeHandler(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, module.VersionMap{fastupgradetypes.ModuleName: fastupgrade.ConsensusVersion}, vm)
 
-	// Gov precompile is removed, and other precompiles stay.
-	require.Equal(t,
-		[]string{evmtypes.Bech32PrecompileAddress, evmtypes.BankPrecompileAddress},
-		evmKeeper.params.ActiveStaticPrecompiles,
-	)
-
 	// x/fastupgrade is enabled with the v12 proposer and defaults.
 	gotParams, err := fastUpgradeKeeper.Params.Get(ctx)
 	require.NoError(t, err)
 	require.Equal(t,
 		fastupgradetypes.Params{
 			Enabled:            true,
-			TimelockBlocks:     150,
+			TimelockBlocks:     325,
 			PostponeBlocks:     10,
 			Proposers:          []string{FastUpgradeProposer},
 			PollIntervalBlocks: 50,
