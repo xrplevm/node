@@ -42,9 +42,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SDK_SSH_AUTH_SOCK: ${{ steps.sdk-ssh.outputs.ssh-auth-sock }}
         run: |
+          GOTOOLCHAIN="go$(awk '/^go /{print $2; exit}' go.mod)"
+          test "$GOTOOLCHAIN" != "go" || { echo "go directive missing in go.mod" >&2; exit 1; }
+          export GOTOOLCHAIN
           docker run --rm \
             -e CGO_ENABLED \
             -e GITHUB_TOKEN \
+            -e GOTOOLCHAIN \
             -e GOPRIVATE=github.com/xrplevm/priv-cosmos-sdk \
             -v "$SDK_SSH_AUTH_SOCK:/run/ssh-sdk.sock" \
             -v "$HOME/.ssh/known_hosts:/root/.ssh/known_hosts:ro" \

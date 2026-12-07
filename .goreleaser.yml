@@ -89,8 +89,8 @@ archives:
   - name_template: '{{ .ProjectName }}_{{ .Version }}_{{- title .Os }}_{{ .Arch }}'
     format_overrides:
       - goos: windows
-        format: zip
-    builds:
+        formats: [zip]
+    ids:
       - exrpd-darwin-amd64
       - exrpd-darwin-arm64
       - exrpd-windows
