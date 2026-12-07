@@ -420,7 +420,7 @@ func New(
 	govKeeper.SetLegacyRouter(govv1beta1.NewRouter())
 
 	app.GovKeeper = *govKeeper.SetHooks(
-		govtypes.NewMultiGovHooks(),
+		app.PoaKeeper.Hooks(),
 	)
 
 	app.FastUpgradeKeeper = fastupgradekeeper.NewKeeper(

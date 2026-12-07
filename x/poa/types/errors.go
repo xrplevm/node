@@ -15,4 +15,5 @@ var (
 	ErrInvalidValidatorStatus    = sdkerrors.Register(ModuleName, 5, "invalid validator status")
 	ErrAddressIsNotAValidator    = sdkerrors.Register(ModuleName, 6, "address is not a validator")
 	ErrMaxValidatorsReached      = sdkerrors.Register(ModuleName, 7, "maximum number of validators reached")
+	ErrVoterHasNoStake           = sdkerrors.Register(ModuleName, 8, "voter has no active stake")
 )
