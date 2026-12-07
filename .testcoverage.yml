@@ -7,10 +7,6 @@
 # of profile files, e.g., 'cover_unit.out,cover_integration.out'.
 profile: coverage_unit.out
 
-# (optional; but recommended to set) 
-# When specified reported file paths will not contain local prefix in the output.
-local-prefix: "github.com/xrplevm/node"
-
 # Holds coverage thresholds percentages, values should be in range [0-100].
 threshold:
   # (optional; default 0) 
