@@ -1,6 +1,6 @@
 module github.com/xrplevm/node/v12
 
-go 1.26.11
+go 1.26.12
 
 godebug (
 	containermaxprocs=0
