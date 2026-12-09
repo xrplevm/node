@@ -1,6 +1,11 @@
 module github.com/xrplevm/node/v12
 
-go 1.26.11
+go 1.26.12
+
+godebug (
+	containermaxprocs=0
+	updatemaxprocs=0
+)
 
 require (
 	cosmossdk.io/api v0.9.2
