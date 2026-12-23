@@ -45,6 +45,10 @@ builds:
       - CGO_ENABLED=1
       - CC=gcc
       - CXX=g++
+    hooks:
+      post:
+        # Fail if the binary needs a glibc newer than 2.35 (Ubuntu 22.04), or if readelf cannot inspect it
+        - sh -c 'v=$(readelf -V "{{ .Path }}") && echo "$v" | grep -q "GLIBC_2\." && ! echo "$v" | grep -E "GLIBC_(2\.(3[6-9]|[4-9][0-9])|ABI_DT_RELR)"'
     goos:
       - linux
     goarch:
@@ -60,6 +64,9 @@ builds:
       - CGO_ENABLED=1
       - CC=aarch64-linux-gnu-gcc
       - CXX=aarch64-linux-gnu-g++
+    hooks:
+      post:
+        - sh -c 'v=$(readelf -V "{{ .Path }}") && echo "$v" | grep -q "GLIBC_2\." && ! echo "$v" | grep -E "GLIBC_(2\.(3[6-9]|[4-9][0-9])|ABI_DT_RELR)"'
     goos:
       - linux
     goarch:

@@ -45,6 +45,7 @@ jobs:
           GOTOOLCHAIN="go$(awk '/^go /{print $2; exit}' go.mod)"
           test "$GOTOOLCHAIN" != "go" || { echo "go directive missing in go.mod" >&2; exit 1; }
           export GOTOOLCHAIN
+          # Newer goreleaser-cross images use Ubuntu 24.04, whose glibc makes exrpd fail to start on Ubuntu 22.04 and Debian 12.
           docker run --rm \
             -e CGO_ENABLED \
             -e GITHUB_TOKEN \
@@ -52,11 +53,10 @@ jobs:
             -e GOPRIVATE=github.com/xrplevm/priv-cosmos-sdk \
             -v "$SDK_SSH_AUTH_SOCK:/run/ssh-sdk.sock" \
             -v "$HOME/.ssh/known_hosts:/root/.ssh/known_hosts:ro" \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD:/go/src/exrp" \
             -w /go/src/exrp \
             --entrypoint /bin/sh \
-            goreleaser/goreleaser-cross:v1.26.10@sha256:4ddb0de02f2eaac64d2b33e16d1d702d800db6a110154f8768f283858fb26c02 -c \
+            goreleaser/goreleaser-cross:v1.25.1@sha256:ca85bd26414ac97eb722aec73b04ef289830f9a80d2ebf3aac1265f0fa3dfc40 -c \
             'mkdir -p -m 0700 /root/.ssh && \
              printf "%s\n" "Host github-sdk" "  HostName github.com" "  User git" "  IdentityAgent /run/ssh-sdk.sock" > /root/.ssh/config && \
              chmod 600 /root/.ssh/config && \
