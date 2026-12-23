@@ -53,7 +53,6 @@ jobs:
             -e GOPRIVATE=github.com/xrplevm/priv-cosmos-sdk \
             -v "$SDK_SSH_AUTH_SOCK:/run/ssh-sdk.sock" \
             -v "$HOME/.ssh/known_hosts:/root/.ssh/known_hosts:ro" \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD:/go/src/exrp" \
             -w /go/src/exrp \
             --entrypoint /bin/sh \

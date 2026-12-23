@@ -47,8 +47,8 @@ builds:
       - CXX=g++
     hooks:
       post:
-        # Fail if the binary needs a glibc newer than 2.35 (Ubuntu 22.04)
-        - sh -c '! readelf -V "{{ .Path }}" | grep -E "GLIBC_2\.(3[6-9]|[4-9][0-9])"'
+        # Fail if the binary needs a glibc newer than 2.35 (Ubuntu 22.04), or if readelf cannot inspect it
+        - sh -c 'v=$(readelf -V "{{ .Path }}") && echo "$v" | grep -q "GLIBC_2\." && ! echo "$v" | grep -E "GLIBC_(2\.(3[6-9]|[4-9][0-9])|ABI_DT_RELR)"'
     goos:
       - linux
     goarch:
@@ -66,7 +66,7 @@ builds:
       - CXX=aarch64-linux-gnu-g++
     hooks:
       post:
-        - sh -c '! readelf -V "{{ .Path }}" | grep -E "GLIBC_2\.(3[6-9]|[4-9][0-9])"'
+        - sh -c 'v=$(readelf -V "{{ .Path }}") && echo "$v" | grep -q "GLIBC_2\." && ! echo "$v" | grep -E "GLIBC_(2\.(3[6-9]|[4-9][0-9])|ABI_DT_RELR)"'
     goos:
       - linux
     goarch:
